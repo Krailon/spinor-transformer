@@ -26,11 +26,14 @@ jobs:
           test "$(.venv/bin/python --version)" = "Python $(cat .python-version)"
       - name: Check CUDA resolution without installation
         run: uv sync --locked --dry-run --extra cu132
-      - name: Check project metadata and tool availability
+      - name: Check project metadata and CPU example
         run: |
-          .venv/bin/ruff check pyproject.toml
-          .venv/bin/mypy --version
+          .venv/bin/ruff check pyproject.toml examples
+          .venv/bin/ruff format --check examples
+          .venv/bin/mypy examples
           .venv/bin/pytest --help > /dev/null
+      - name: Run all three CPU prototype modes
+        run: .venv/bin/python examples/tiny_loop.py
       - name: Lint, format check and type check Python files
         if: hashFiles('src/**/*.py', 'tests/**/*.py', 'src/**/*.pyi', 'tests/**/*.pyi') != ''
         run: |

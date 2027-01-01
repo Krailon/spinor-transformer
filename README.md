@@ -34,96 +34,15 @@ The first research milestone is a curve of **held-out quality against measured i
 
 ## Run the prototype
 
-After the CPU setup, copy the Python block below into `runs/tiny_loop.py` (create the local `runs/` directory first). Run it from the repository root. For platforms outside the lockfile, use the [PyTorch installer](https://pytorch.org/get-started/locally/) and record the environment separately.
+Run the [standalone CPU script](examples/tiny_loop.py) from the repository root after [setup](#setup).
 
 ```bash
-.venv/bin/python runs/tiny_loop.py
+uv run --locked --extra cpu examples/tiny_loop.py
 ```
 
-The script trains one shared attention/MLP block on eight fixed random sequences. It predicts the next symbol, checks that changing the suffix leaves earlier logits unchanged, and measures drift from the unit sphere. Change the argument to `TinyLoop` at the bottom to switch updates. The example uses learned positions, a SiLU MLP and a short fixed loop to keep every part visible.
+By default, the script runs `post`, `mobius` and `spin`. To run just one, append `--mode` followed by its name, for example `--mode spin`. Each mode resets the seed before initializing the model and generating the same eight random sequences.
 
-<details>
-<summary><strong>Self-contained PyTorch example</strong> · expand to copy</summary>
-
-```python
-import math
-import torch
-from torch import nn
-import torch.nn.functional as F
-
-torch.manual_seed(7)
-torch.set_num_threads(1)
-D, H, T, V = 32, 4, 16, 16
-scale = math.sqrt(D)
-
-def dot(x, y):
-    return (x * y).sum(-1, keepdim=True)
-
-def boost(s, u, cap=0.4):
-    # u is the proposed residual displacement in unit-sphere coordinates.
-    a = 0.5 * u
-    p = a * torch.rsqrt(1 + dot(a, a) / cap**2)
-    r, c = dot(p, p), dot(p, s)
-    return ((1 - r) * s + 2 * (1 + c) * p) / (1 + r + 2 * c)
-
-def rotate(s, theta):
-    x, y = s[..., 0::2], s[..., 1::2]
-    c, d = theta.cos(), theta.sin()
-    return torch.stack((c*x - d*y, d*x + c*y), -1).flatten(-2)
-
-class TinyLoop(nn.Module):
-    def __init__(self, mode="mobius"):
-        super().__init__()
-        assert mode in {"post", "mobius", "spin"}
-        self.mode = mode
-        self.embed = nn.Embedding(V, D)
-        self.pos = nn.Parameter(torch.randn(T, D) * 0.1)
-        self.attn = nn.MultiheadAttention(D, H, batch_first=True)
-        self.ff = nn.Sequential(nn.Linear(D, 2*D), nn.SiLU(), nn.Linear(2*D, D))
-        self.theta = nn.Parameter(torch.zeros(D // 2), requires_grad=mode == "spin")
-        self.out = nn.Linear(D, V)
-
-    def forward(self, ids, loops=3):
-        n = ids.size(1)
-        mask = torch.ones(n, n, device=ids.device, dtype=torch.bool).triu(1)
-        anchor = F.normalize(self.embed(ids) + self.pos[:n], dim=-1)
-        s = anchor
-        for _ in range(loops):
-            x = scale * s
-            b = self.attn(x, x, x, attn_mask=mask, need_weights=False)[0]
-            u = 0.5 * (b / scale + 0.1 * anchor)
-            if self.mode == "spin":
-                s = rotate(s, 0.2 * self.theta.tanh())
-            s = F.normalize(s + u, dim=-1) if self.mode == "post" else boost(s, u)
-            u = 0.5 * self.ff(scale * s) / scale
-            s = F.normalize(s + u, dim=-1) if self.mode == "post" else boost(s, u)
-        return self.out(scale * s), s
-
-model = TinyLoop("spin")
-opt = torch.optim.AdamW(model.parameters(), lr=0.005)
-ids = torch.randint(V, (8, T))
-for step in range(81):
-    logits, state = model(ids)
-    loss = F.cross_entropy(logits[:, :-1].reshape(-1, V), ids[:, 1:].reshape(-1))
-    if step == 0:
-        initial = loss.item()
-    if step < 80:
-        opt.zero_grad(set_to_none=True)
-        loss.backward()
-        nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
-        opt.step()
-
-with torch.no_grad():
-    changed = ids.clone()
-    changed[:, 8:] = (changed[:, 8:] + 1) % V
-    torch.testing.assert_close(logits[:, :8], model(changed)[0][:, :8],
-                               atol=1e-5, rtol=1e-5)
-    err = (state.norm(dim=-1) - 1).abs().max().item()
-    assert err < 1e-4 and loss.item() < initial
-    print(f"loss {initial:.3f} -> {loss.item():.3f}, max norm error {err:.2e}")
-```
-
-</details>
+The script trains one shared attention/MLP block to predict the next symbol. It uses learned positions, a SiLU MLP and three fixed loops. It reports initial and final loss and maximum norm error, and fails if loss does not decrease, a suffix change affects earlier logits beyond tolerance, or norm drift reaches `1e-4`. See the [reproduction protocol](docs/reproducibility.md#what-can-be-reproduced-today).
 
 **Local check.** On Python 3.12.16 and PyTorch 2.16.0+cpu, all three modes reduced training cross-entropy from 2.855 to 0.024 nats per symbol after 80 optimizer steps. Maximum final norm error was below $4\times10^{-7}$. These are deliberate memorization checks. Exact floating-point values can vary.
 

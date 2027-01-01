@@ -40,15 +40,16 @@ uv lock --check
 uv pip check
 uv pip freeze | grep '^torch=='
 .venv/bin/python --version
-.venv/bin/ruff check pyproject.toml
-.venv/bin/mypy --version
+.venv/bin/ruff check pyproject.toml examples
+.venv/bin/ruff format --check examples
+.venv/bin/mypy examples
 .venv/bin/pytest --version
 uv sync --locked --dry-run --extra cu132
 ```
 
 Expect Python 3.12.16 and either `torch==2.16.0+cpu` or `torch==2.16.0+cu132`. A CUDA dry run lists changes without modifying the environment. See [hardware checks](hardware.md) for device access.
 
-[CI](../.github/workflows/ci.yml) runs on pushes and pull requests. It uses a Linux CPU runner and skips source and test steps until corresponding files exist. Once present, reproduce those checks locally with the CPU environment.
+[CI](../.github/workflows/ci.yml) checks the [CPU example](../examples/tiny_loop.py) and runs all three modes on pushes and pull requests. Reproduce the run with `.venv/bin/python examples/tiny_loop.py` in the CPU environment. CI skips the following package and test checks until the corresponding files exist.
 
 ```bash
 .venv/bin/ruff check src tests
