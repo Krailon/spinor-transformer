@@ -1,0 +1,53 @@
+# Local tools and virtual environments
+/.tools/
+.venv/
+.venv-*/
+venv/
+.direnv/
+.env
+.env.*
+!.env.example
+/.aws/
+*.pem
+*.key
+/.idea/
+/.vscode/
+.DS_Store
+*~
+
+# Python builds, caches and test output
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.hypothesis/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Keep only documentation and versioned manifests in the data tree.
+/data/*
+!/data/README.md
+!/data/manifests/
+
+# Local experiments and model artifacts
+/runs/
+/checkpoints/
+/profiles/
+/artifacts/
+*.log
+events.out.tfevents.*
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.prof
+*.nsys-rep
+*.trace.json
+*.trace.json.gz

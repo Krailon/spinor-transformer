@@ -6,9 +6,22 @@ This project builds a causal, weight-tied Transformer from scratch in PyTorch. I
 
 **Status • Research design with a runnable CPU prototype • 31 December 2026**
 
-The example below runs independently. The full trainer, benchmarks, GPU kernels and repository layout are planned. No language-model or reasoning results have been reproduced here.
+The example below runs independently. The repository contains a locked development environment and contribution guides. The model package, trainer, benchmarks and custom GPU kernels are planned. No language-model or reasoning results have been reproduced here.
 
-[Run the prototype](#run-the-prototype) · [Model](#model) · [Mathematics](#mathematics) · [Software stack](#software-stack) · [Experiments](#experiments) · [Evidence](#evidence) · [Reading list](#reading-list)
+[Setup](#setup) · [Run the prototype](#run-the-prototype) · [Model](#model) · [Mathematics](#mathematics) · [Software stack](#software-stack) · [Experiments](#experiments) · [Evidence](#evidence) · [Reading list](#reading-list)
+
+## Setup
+
+On x86-64 Linux or WSL2, install Git and [uv 0.14.0](docs/development.md#install-uv). Run these commands from the repository root. uv manages Python 3.12.16 and creates `.venv` from the committed lockfile.
+
+```bash
+uv sync --locked --extra cpu
+uv pip check
+```
+
+For NVIDIA GPUs use `uv sync --locked --extra cu132` instead. Choose one backend per environment. See [hardware compatibility](docs/hardware.md) for driver requirements and verification. Both environments include development tools. Add `--extra experiments` for Matplotlib and TensorBoard.
+
+**Project guides** · [Development](docs/development.md) · [Reproducibility](docs/reproducibility.md) · [Roadmap](docs/roadmap.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
 
 ## Start here
 
@@ -21,13 +34,10 @@ The first research milestone is a curve of **held-out quality against measured i
 
 ## Run the prototype
 
-Copy the Python block into `tiny_loop.py`. On Linux x86-64 with [uv](https://docs.astral.sh/uv/) installed, run these commands in a fresh directory. For other platforms, use the [PyTorch installer](https://pytorch.org/get-started/locally/) and run the script in that environment.
+After the CPU setup, copy the Python block below into `runs/tiny_loop.py` (create the local `runs/` directory first). Run it from the repository root. For platforms outside the lockfile, use the [PyTorch installer](https://pytorch.org/get-started/locally/) and record the environment separately.
 
 ```bash
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
-uv pip install --python .venv/bin/python numpy==2.6.0
-.venv/bin/python tiny_loop.py
+.venv/bin/python runs/tiny_loop.py
 ```
 
 The script trains one shared attention/MLP block on eight fixed random sequences. It predicts the next symbol, checks that changing the suffix leaves earlier logits unchanged, and measures drift from the unit sphere. Change the argument to `TinyLoop` at the bottom to switch updates. The example uses learned positions, a SiLU MLP and a short fixed loop to keep every part visible.
@@ -242,11 +252,13 @@ A concrete research test is equivariance. For a specified group action $\rho$, c
 | Runs | JSON Lines, TensorBoard, Matplotlib and PyTorch Profiler | Local logs, paired curves, memory and timing traces |
 | Optimization | Eager PyTorch, then `torch.compile`, then optional Triton | Optimize measured bottlenecks only after gradient and output parity |
 
-For the full project declare dependencies in `pyproject.toml`, configure [explicit PyTorch indexes](https://docs.astral.sh/uv/guides/integration/pytorch/) for CPU and CUDA, commit `uv.lock` and use [`uv sync --locked`](https://docs.astral.sh/uv/concepts/projects/sync/) in CI. Keep CPU CI independent of GPU services. Record the actual device, driver, CUDA runtime, PyTorch build, attention backend and precision in each run. The CPU pins above apply to the tested example.
+[`pyproject.toml`](pyproject.toml) selects [explicit PyTorch indexes](https://docs.astral.sh/uv/guides/integration/pytorch/) for CPU and CUDA. [CI](.github/workflows/ci.yml) installs the CPU environment from [`uv.lock`](uv.lock) with [`uv sync --locked`](https://docs.astral.sh/uv/concepts/projects/sync/) and checks CUDA resolution without a GPU. Record the actual device, driver, CUDA runtime, PyTorch build, attention backend and precision in each run.
 
 **For an 11 GB GPU**, start with the pilot shape and measure peak memory after a full optimizer step. Reduce the microbatch and increase accumulation if needed. Then shorten context or checkpoint differentiable blocks. A shorter context is a different experiment. The proposed GPU budget has not been measured. Avoid custom CUDA and distributed training until a single-device run is reproducible.
 
 ### Proposed repository layout
+
+The directories are ready. The modules below describe future work. See the conventions for [source](src/geoloop/README.md), [configs](configs/README.md), [data](data/README.md), [tests](tests/README.md) and [reports](reports/README.md).
 
 | Path | Responsibility |
 |---|---|

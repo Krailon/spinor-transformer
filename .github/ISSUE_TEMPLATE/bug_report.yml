@@ -1,0 +1,22 @@
+name: Bug report
+description: Report a setup failure, incorrect behavior or documentation problem.
+body:
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the commit and exact commands or the link to the affected documentation.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and observed behavior
+      description: Include the smallest useful error excerpt. Remove secrets and private paths.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Give the OS, uv and Python versions, selected extras and PyTorch build. For GPUs include the model and driver.

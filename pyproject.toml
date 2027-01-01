@@ -1,0 +1,68 @@
+[project]
+name = "geoloop"
+version = "0.1.0"
+description = "Geometric Looped Transformers research workspace"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12.16,<3.13"
+dependencies = ["numpy==2.6.0"]
+
+[project.optional-dependencies]
+cpu = ["torch==2.16.0"]
+cu132 = ["torch==2.16.0"]
+experiments = ["matplotlib", "tensorboard"]
+
+[dependency-groups]
+dev = ["hypothesis", "mypy", "pytest", "ruff"]
+
+[tool.uv]
+package = false
+required-version = "==0.14.0"
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+conflicts = [[{ extra = "cpu" }, { extra = "cu132" }]]
+
+[tool.uv.sources]
+torch = [
+  { index = "pytorch-cpu", extra = "cpu" },
+  { index = "pytorch-cu132", extra = "cu132" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src"]
+extend-exclude = [".tools", "data", "runs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+explicit_package_bases = true
+show_error_codes = true
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "--strict-config --strict-markers -ra"
+markers = [
+  "gpu: requires a CUDA-capable GPU",
+  "slow: excluded from the fast CPU suite",
+]
