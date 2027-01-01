@@ -54,6 +54,8 @@ Pass a fresh [`CycleTrace`](diagnostics.py) as `model(ids, trace=trace)` to coll
 
 ## Training and validation
 
+The [experiment runner](experiment.py) expands the Phase 2 templates and launches the training and evaluation commands sequentially. The [aggregator](aggregate.py) checks each sweep and pairs results by seed within each task, difficulty and depth. See the [runner protocol](../../docs/reproducibility.md#phase-2-experiment-runner) for commands and output definitions.
+
 `geoloop.config.Config.load(path)` reads the [TOML settings](../../configs/README.md). `geoloop.train.Trainer(config, device)` seeds Python, NumPy and PyTorch and constructs a fresh FP32 model and optimizer. `train_step()` averages microbatch gradients, clips their global norm, performs one AdamW update and advances the learning rate once. The return value is the mean loss in nats per target byte.
 
 `Trainer.save(path)` replaces the checkpoint atomically at an optimizer boundary. `Trainer.resume(path)` requires matching resolved settings and restores the model, AdamW moments, schedule, completed step count, next microbatch cursor and RNG state. Checkpoints include the Git revision when available. There is no mixed-precision scaler or external dataset in Phase 0. See [reproduction details](../../docs/reproducibility.md).

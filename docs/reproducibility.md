@@ -27,6 +27,46 @@ Use the [Phase 2 comparison table](../configs/README.md#shared-core-geometry) to
 
 Checkpoints and sweep JSON Lines record `config.model.core_update`. An absent setting resolves to `"normalized"`, preserving plain addition for Pre-RMSNorm and normalized addition for Post-RMSNorm. Changing the rule requires a fresh run. A model state dictionary alone cannot identify the rule because all three spherical variants have identical parameter layouts.
 
+## Phase 2 experiment runner
+
+Run from the repository root after [setup](development.md). Preview the matrix first. A dry run validates the selected templates and seeds, lists jobs and exits before device initialization or output creation.
+
+```bash
+.venv/bin/python -m geoloop.experiment --dry-run
+.venv/bin/python -m geoloop.experiment --tasks register bracket --seeds 17 42 --dry-run
+```
+
+The full matrix has three tasks × three updates × three seeds (17, 42, 73). The runner checks that the three [templates](../configs/README.md#shared-core-geometry) for a task differ only in the update. It substitutes each seed and runs normalized, clipped and Möbius in that order. Each training job runs in its own process, followed by a fresh evaluation process. Jobs run sequentially on one device.
+
+### Running and resuming
+
+The following commands perform training. Use the first to start a new experiment. Use the second only to continue or verify that same experiment.
+
+```bash
+.venv/bin/python -m geoloop.experiment --device cuda --output runs/phase2-pilot
+.venv/bin/python -m geoloop.experiment --device cuda --output runs/phase2-pilot --resume
+```
+
+Use the corresponding CUDA environment for GPU work. Defaults are CPU, `runs/phase2`, 100 optimizer steps between checkpoint saves and 20 scored validation batches per difficulty and depth. Set `--save-every` or `--batches` to change those counts. Use `--tasks` and `--seeds` to select subsets or additional independent seeds. Each selection keeps all three geometries. Use a fresh output directory for each distinct protocol.
+
+Repeat the original options with `--resume`. The runner compares the resolved jobs, source and dependency hashes, environment and measurement settings against the manifest. It verifies completed artifacts by SHA-256 and skips those jobs. Training resumes at the last saved optimizer boundary, or starts from the seed if no checkpoint exists. A finished checkpoint needs only evaluation. An incomplete sweep restarts in a new attempt directory. An error stops the queue. Inspect `status.json` and the attempt logs before resuming.
+
+### Artifacts and interpretation
+
+| Path under the experiment directory | Contents |
+|---|---|
+| `manifest.json`, `source/` | Command, Git revision and status, resolved jobs, runtime details, hashes and a snapshot of package sources, project metadata and lockfile |
+| `status.json` | Current job, failure or completion state for the queue |
+| `<task>-<update>-<seed>/` | Resolved `config.toml`, atomic `last.pt` checkpoint and a `complete.json` index once the job succeeds |
+| `attempt-NNNN/` within a job | Stage status, worker commands and logs, training and validation cycle diagnostics, and sweep JSON Lines |
+| `summary.json` | Aggregated results published after every selected job succeeds |
+
+Use the file paths and inclusive training step ranges in `complete.json`. A failed attempt can contain diagnostics for steps beyond its last checkpoint. Ignore those abandoned tails when combining segments. Validation diagnostics use the [untimed replay](#geometry-diagnostics) after the eight-depth sweep.
+
+The full pilot produces 88 summary groups, one per task, difficulty and cycle count. Copy has one difficulty. Register and bracket each have five. For each quality or cost metric, `arms` contains individual seed values, the arithmetic mean and the sample standard deviation divided by the square root of the seed count. Standard error is null with one seed. `paired_differences` uses the same statistics **after** subtracting the two measurements for each seed. For example, a negative `mobius_minus_clipped` for bits per byte favors Möbius. A positive difference for exact match favors Möbius.
+
+These comparisons hold data and cycle count fixed. Look at the measured throughput, forward time, latency, block calls and available CUDA memory measurements alongside quality. Equal cycle counts can have different costs. A matched-cost claim needs a separate comparison and independent confirmation.
+
 ## Geometry diagnostics
 
 Append `--diagnostics-jsonl PATH` to training, single-depth evaluation or a depth sweep. Collection is off by default. Use a new file each time, including when resuming training. Keep the checkpoint, diagnostics and timed sweep outputs at distinct paths.

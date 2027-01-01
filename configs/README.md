@@ -4,6 +4,8 @@
 
 Within each row, only `model.core_update` changes. All three settings use Post-RMSNorm, seed 17, training depths 2–7, anchor strength 0.1 and a two-cycle gradient window. The normalized configurations reproduce the corresponding Phase 1 settings.
 
+The [experiment runner](../docs/reproducibility.md#phase-2-experiment-runner) validates each row and expands the files across seeds 17, 42 and 73. It writes a resolved TOML file per job and leaves these templates untouched.
+
 | Task | Normalized addition | Clipped addition | Bounded Möbius boost |
 |---|---|---|---|
 | Delayed copy | [Normalized](phase2_copy_normalized.toml) | [Clipped](phase2_copy_clipped.toml) | [Möbius](phase2_copy_mobius.toml) |

@@ -16,6 +16,8 @@ The suite covers configuration, delayed-copy sampling, attention and gradient pa
 
 [Diagnostic tests](test_diagnostics.py) use known oscillating states, saturated fields and independently retained gradients. They check exact forward and backward parity, pre-clipping norms, checkpoint replay and separation of validation traces from timed sweeps on CPU and CUDA.
 
+[Runner tests](test_experiment.py) validate the 27-job dry run and aggregate synthetic sweep records for every difficulty. Temporary two-step configurations exercise the training and evaluation subprocesses on CPU and CUDA. Recovery tests interrupt training, fail evaluation, verify replay and check that corrupt artifacts and changed protocols prevent reuse.
+
 - Keep fast deterministic tests on CPU. Mark cases requiring a CUDA device with `gpu` and expensive cases with `slow`. Make GPU-specific setup safe to collect in a CPU-only environment.
 - Use pytest for explicit examples and regressions. Use Hypothesis for randomized invariants, with bounded shapes and explicit degenerate cases. CI selects the built-in `ci` profile. Preserve failing examples as regression cases and record any replay seed and Hypothesis version.
 - Compare geometric identities and gradients against FP64 references. State absolute and relative tolerances with a reason. Test suffix perturbations, parameter reuse and checkpoint resumption before interpreting training results.

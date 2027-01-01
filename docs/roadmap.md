@@ -1,6 +1,6 @@
 # Research roadmap
 
-**Current stage — Phase 2, step 3.** The [matched configurations](../configs/README.md#shared-core-geometry) isolate the shared core update while preserving the prelude, coda, field scaling and anchoring. Optional [geometry diagnostics](reproducibility.md#geometry-diagnostics) record each cycle during training or untimed validation replay. Paired quality and inference cost measurements remain pending.
+**Current stage — Phase 2, step 4.** The [experiment runner](reproducibility.md#phase-2-experiment-runner) coordinates paired training, depth sweeps, geometry diagnostics and aggregation across the three benchmarks. The [matched configurations](../configs/README.md#shared-core-geometry) isolate the shared core update. Pilot measurements and independent confirmation remain pending.
 
 The [research design](../README.md#experiments) defines the comparisons. Each phase should first satisfy the applicable [checks before scaling](../README.md#required-checks-before-scaling). Record negative and inconclusive findings, including when they end a line of investigation.
 
