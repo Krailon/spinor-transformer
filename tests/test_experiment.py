@@ -16,6 +16,7 @@ from geoloop.aggregate import UPDATES, Row, read_sweep, summarize
 from geoloop.checkpoint import load_checkpoint
 from geoloop.config import Config
 from geoloop.evaluate import DEFAULT_DEPTHS
+from geoloop.matched_cost import analyze, policy
 
 
 def test_dry_run(
@@ -80,13 +81,19 @@ def test_subprocess_pilot(
     if device == "cuda" and not torch.cuda.is_available():
         pytest.skip("CUDA unavailable")
     output = tmp_path / "pilot"
-    command = [*tiny, "--device", device]
+    endpoint = ["--primary-task", "copy", "--primary-budget-ms", "10", "--min-gain", "0.01"]
+    command = [*tiny, "--device", device, *endpoint]
     monkeypatch.setattr(sys, "argv", command)
     experiment.main()
     manifest = json.loads((output / "manifest.json").read_text())
     assert len(manifest["protocol"]["jobs"]) == 3
     assert "uv.lock" in manifest["protocol"]["hashes"]
     assert manifest["protocol"]["environment"]["device"] == device
+    matched = (output / "matched_cost.json").read_bytes()
+    chart = (output / "curves/copy.svg").read_bytes()
+    report = json.loads(matched)
+    assert report["policy"] == manifest["protocol"]["matched_cost"]
+    assert report["verdict"] is not None
     summary = (output / "summary.json").read_text()
     groups = json.loads(summary)
     assert [g["cycles"] for g in groups] == list(DEFAULT_DEPTHS)
@@ -108,6 +115,22 @@ def test_subprocess_pilot(
     with patch.object(experiment, "_worker") as worker:
         with pytest.raises(SystemExit):
             experiment.main()
+        replay = ["experiment", "--output", str(output), "--analyze-only"]
+        monkeypatch.setattr(sys, "argv", replay)
+        experiment.main()
+        assert (output / "matched_cost.json").read_bytes() == matched
+        assert (output / "curves/copy.svg").read_bytes() == chart
+        monkeypatch.setattr(sys, "argv", [*replay, "--budgets-ms", "1", "7"])
+        experiment.main()
+        extra = json.loads((output / "exploratory/matched_cost.json").read_text())
+        assert extra["verdict"] is None and extra["policy"]["budgets_ms"] == [1, 7]
+        assert (output / "matched_cost.json").read_bytes() == matched
+        monkeypatch.setattr(sys, "argv", [*replay, *endpoint])
+        with pytest.raises(SystemExit):
+            experiment.main()
+        monkeypatch.setattr(sys, "argv", [*command, "--resume", "--min-gain", "0.02"])
+        with pytest.raises(SystemExit):
+            experiment.main()
         monkeypatch.setattr(sys, "argv", [*command, "--resume"])
         experiment.main()
         assert (output / "summary.json").read_text() == summary
@@ -116,6 +139,9 @@ def test_subprocess_pilot(
             experiment.main()
         monkeypatch.setattr(sys, "argv", [*command, "--resume"])
         (output / "copy-clipped-42/attempt-0001/sweep.jsonl").write_text("")
+        with pytest.raises(SystemExit):
+            experiment.main()
+        monkeypatch.setattr(sys, "argv", replay)
         with pytest.raises(SystemExit):
             experiment.main()
         worker.assert_not_called()
@@ -262,6 +288,11 @@ def test_all_pilot_sweep_groups(tmp_path: Path) -> None:
                     print(json.dumps(row), file=output)
         rows.extend(read_sweep(sweep, cfg, "cpu", 1))
     assert len(rows) == 792
+    report = analyze(rows, experiment.SEEDS, policy(experiment.TASKS))
+    assert len(report["groups"]) == 11
+    for series in report["groups"]:
+        (point,) = series["points"]
+        assert point["metrics"]["cycles"]["arms"]["mobius"]["mean"] == 16
     groups = summarize(rows, experiment.SEEDS)
     assert len(groups) == 88
     for group in groups:

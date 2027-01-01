@@ -1,6 +1,6 @@
 # Research roadmap
 
-**Current stage — Phase 2, step 4.** The [experiment runner](reproducibility.md#phase-2-experiment-runner) coordinates paired training, depth sweeps, geometry diagnostics and aggregation across the three benchmarks. The [matched configurations](../configs/README.md#shared-core-geometry) isolate the shared core update. Pilot measurements and independent confirmation remain pending.
+**Current stage — Phase 2, step 5.** The [experiment runner](reproducibility.md#phase-2-experiment-runner) compares the three shared core updates at fixed depths and [matched latency budgets](reproducibility.md#matched-cost-comparisons). It reports paired uncertainty and supports a predeclared pilot decision. Pilot measurements and independent confirmation remain pending.
 
 The [research design](../README.md#experiments) defines the comparisons. Each phase should first satisfy the applicable [checks before scaling](../README.md#required-checks-before-scaling). Record negative and inconclusive findings, including when they end a line of investigation.
 

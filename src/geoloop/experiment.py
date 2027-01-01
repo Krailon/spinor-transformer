@@ -19,7 +19,9 @@ import torch
 from .aggregate import UPDATES, Row, read_sweep, summarize
 from .checkpoint import load_checkpoint, revision
 from .config import Config
+from .curves import curve_svg
 from .evaluate import DEFAULT_BATCHES, DEFAULT_DEPTHS, DEFAULT_WARMUP
+from .matched_cost import analyze, policy
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIGS = ROOT / "configs"
@@ -158,17 +160,27 @@ def _training_parts(directory: Path, steps: int) -> list[Row]:
     return parts
 
 
+def _completed_sweep(
+    directory: Path, cfg: Config, device: str, batches: int, *, sweep_only: bool = False
+) -> list[Row]:
+    record = _read(directory / "complete.json")
+    sweep = record["sweep"]
+    hashes = record["sha256"]
+    if sweep not in hashes:
+        raise ValueError(f"missing sweep checksum: {directory}")
+    for name in [sweep] if sweep_only else hashes:
+        if _sha256(directory / name) != hashes[name]:
+            raise ValueError(f"artifact checksum mismatch: {directory / name}")
+    return read_sweep(directory / sweep, cfg, device, batches)
+
+
 def _run_job(directory: Path, cfg: Config, args: argparse.Namespace) -> list[Row]:
     directory.mkdir(exist_ok=True)
     checkpoint = directory / "last.pt"
     settings = directory / "config.toml"
     complete = directory / "complete.json"
     if complete.exists():
-        record = _read(complete)
-        for name, digest in record["sha256"].items():
-            if _sha256(directory / name) != digest:
-                raise ValueError(f"artifact checksum mismatch: {directory / name}")
-        return read_sweep(directory / record["sweep"], cfg, args.device, args.batches)
+        return _completed_sweep(directory, cfg, args.device, args.batches)
 
     if settings.exists() and Config.load(settings) != cfg:
         raise ValueError(f"incompatible saved config: {settings}")
@@ -255,6 +267,49 @@ def _run_job(directory: Path, cfg: Config, args: argparse.Namespace) -> list[Row
     return rows
 
 
+def _write_comparisons(output: Path, rows: list[Row], seeds: Sequence[int], settings: Row) -> None:
+    report = analyze(rows, seeds, settings)
+    curves = output / "curves"
+    curves.mkdir(parents=True, exist_ok=True)
+    for group in report["groups"]:
+        path = curves / group["curve"]
+        temp = path.with_suffix(".tmp")
+        temp.write_text(curve_svg(group, len(seeds)), encoding="utf-8")
+        temp.replace(path)
+    _save(output / "matched_cost.json", report)
+
+
+def _analyze_only(output: Path, budgets: Sequence[float]) -> None:
+    """Replay a completed manifest, even on a host without the original device."""
+    manifest = output / "manifest.json"
+    with manifest.open("rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if _read(output / "status.json")["status"] != "complete":
+            raise ValueError("analysis requires a completed experiment")
+        protocol = _read(manifest)["protocol"]
+        jobs = {name: Config.from_dict(cfg) for name, cfg in protocol["jobs"].items()}
+        seeds = list(dict.fromkeys(cfg.training.seed for cfg in jobs.values()))
+        settings = protocol.get("matched_cost", policy([]))
+        target = output
+        if budgets:
+            # Post-hoc budgets cannot change a registered endpoint or award a verdict.
+            settings = policy([], budgets)
+            target = output / "exploratory"
+        rows = []
+        for name, cfg in jobs.items():
+            rows.extend(
+                _completed_sweep(
+                    output / name,
+                    cfg,
+                    protocol["environment"]["device"],
+                    protocol["batches"],
+                    sweep_only=True,
+                )
+            )
+        _write_comparisons(target, rows, seeds, settings)
+        print(target / "matched_cost.json")
+
+
 def _execute(args: argparse.Namespace, jobs: dict[str, Config]) -> None:
     output: Path = args.output
     manifest = output / "manifest.json"
@@ -264,6 +319,7 @@ def _execute(args: argparse.Namespace, jobs: dict[str, Config]) -> None:
         "batches": args.batches,
         "warmup": DEFAULT_WARMUP,
         "save_every": args.save_every,
+        "matched_cost": args.matched_cost,
         "environment": _environment(args.device),
         "hashes": _sources(),
     }
@@ -303,6 +359,7 @@ def _execute(args: argparse.Namespace, jobs: dict[str, Config]) -> None:
                 rows.extend(_run_job(directory, cfg, args))
             name = "aggregation"
             _save(output / "summary.json", summarize(rows, args.seeds))
+            _write_comparisons(output, rows, args.seeds, args.matched_cost)
         except (Exception, KeyboardInterrupt) as exc:
             _save(
                 status,
@@ -336,7 +393,25 @@ def main() -> None:
         help="Validation batches per difficulty and depth",
     )
     parser.add_argument("--save-every", type=int, default=100, help="Optimizer steps per save")
+    parser.add_argument(
+        "--budgets-ms",
+        nargs="+",
+        type=float,
+        default=[],
+        help="Additional full-batch median latency ceilings in milliseconds",
+    )
+    parser.add_argument("--primary-task", choices=TASKS, help="Predeclare one pilot endpoint")
+    parser.add_argument("--primary-length", type=int, help="Register commands or bracket pairs")
+    parser.add_argument("--primary-budget-ms", type=float, help="Primary latency ceiling")
+    parser.add_argument(
+        "--min-gain",
+        type=float,
+        help="Required reduction in bits/byte or increase in exact-match fraction",
+    )
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--analyze-only", action="store_true", help="Read completed sweeps without running workers"
+    )
     mode.add_argument(
         "--dry-run", action="store_true", help="Validate and list jobs without writing files"
     )
@@ -347,6 +422,27 @@ def main() -> None:
     if args.batches < 1 or args.save_every < 1:
         parser.error("--batches and --save-every must be positive")
     try:
+        if args.analyze_only:
+            if any(
+                v is not None
+                for v in (
+                    args.primary_task,
+                    args.primary_length,
+                    args.primary_budget_ms,
+                    args.min_gain,
+                )
+            ):
+                parser.error("analysis cannot change predeclared success criteria")
+            _analyze_only(args.output, args.budgets_ms)
+            return
+        args.matched_cost = policy(
+            args.tasks,
+            args.budgets_ms,
+            task=args.primary_task,
+            length=args.primary_length,
+            budget_ms=args.primary_budget_ms,
+            min_gain=args.min_gain,
+        )
         jobs = matrix(args.tasks, args.seeds)
         if args.dry_run:
             print(f"{len(jobs)} jobs on {args.device}, depths {DEFAULT_DEPTHS}")

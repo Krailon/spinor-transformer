@@ -56,6 +56,39 @@ def _stats(values: dict[int, float]) -> Row:
     }
 
 
+def paired_metrics(
+    task: str,
+    group: dict[tuple[str, int], Row],
+    seeds: Sequence[int],
+    *,
+    include_depth: bool = False,
+) -> Row:
+    """Compute differences after pairing measurements by seed, including at unequal depths."""
+    if set(group) != {(arm, seed) for arm in UPDATES for seed in seeds}:
+        raise ValueError(f"incomplete seed pairing for {task}")
+    metrics = (
+        ["bits_per_byte", "accuracy", "bytes_per_second"]
+        if task == "copy"
+        else ["exact_match", "nats_per_answer", "answers_per_second"]
+    )
+    metrics.extend(["forward_seconds", "block_evaluations", "p50_ms", "p95_ms"])
+    if any(row["peak_cuda_bytes"] is not None for row in group.values()):
+        metrics.append("peak_cuda_bytes")
+    if include_depth:
+        metrics.append("cycles")
+    estimates = {}
+    for metric in metrics:
+        samples = {arm: {seed: group[arm, seed][metric] for seed in seeds} for arm in UPDATES}
+        arms = {arm: _stats(values) for arm, values in samples.items()}
+        differences = {}
+        for i, left in enumerate(UPDATES):
+            for right in UPDATES[:i]:
+                paired = {s: samples[left][s] - samples[right][s] for s in seeds}
+                differences[f"{left}_minus_{right}"] = _stats(paired)
+        estimates[metric] = {"arms": arms, "paired_differences": differences}
+    return estimates
+
+
 def summarize(rows: Sequence[Row], seeds: Sequence[int]) -> list[Row]:
     """Pair by seed before reducing. Differences have the units and sign of left minus right."""
     groups: dict[tuple[str, int | None, int | None, int], dict[tuple[str, int], Row]] = defaultdict(
@@ -73,26 +106,6 @@ def summarize(rows: Sequence[Row], seeds: Sequence[int]) -> list[Row]:
 
     result = []
     for (task, commands, pairs, cycles), group in groups.items():
-        if set(group) != {(arm, seed) for arm in UPDATES for seed in seeds}:
-            raise ValueError(f"incomplete seed pairing for {task} at {cycles} cycles")
-        metrics = (
-            ["bits_per_byte", "accuracy", "bytes_per_second"]
-            if task == "copy"
-            else ["exact_match", "nats_per_answer", "answers_per_second"]
-        )
-        metrics.extend(["forward_seconds", "block_evaluations", "p50_ms", "p95_ms"])
-        if any(row["peak_cuda_bytes"] is not None for row in group.values()):
-            metrics.append("peak_cuda_bytes")
-        estimates = {}
-        for metric in metrics:
-            samples = {arm: {seed: group[arm, seed][metric] for seed in seeds} for arm in UPDATES}
-            arms = {arm: _stats(values) for arm, values in samples.items()}
-            differences = {}
-            for i, left in enumerate(UPDATES):
-                for right in UPDATES[:i]:
-                    paired = {s: samples[left][s] - samples[right][s] for s in seeds}
-                    differences[f"{left}_minus_{right}"] = _stats(paired)
-            estimates[metric] = {"arms": arms, "paired_differences": differences}
         result.append(
             {
                 "task": task,
@@ -100,7 +113,7 @@ def summarize(rows: Sequence[Row], seeds: Sequence[int]) -> list[Row]:
                 "pairs": pairs,
                 "cycles": cycles,
                 "n_seeds": len(seeds),
-                "metrics": estimates,
+                "metrics": paired_metrics(task, group, seeds),
             }
         )
     return result

@@ -60,12 +60,44 @@ Repeat the original options with `--resume`. The runner compares the resolved jo
 | `<task>-<update>-<seed>/` | Resolved `config.toml`, atomic `last.pt` checkpoint and a `complete.json` index once the job succeeds |
 | `attempt-NNNN/` within a job | Stage status, worker commands and logs, training and validation cycle diagnostics, and sweep JSON Lines |
 | `summary.json` | Aggregated results published after every selected job succeeds |
+| `matched_cost.json`, `curves/` | Comparisons at shared latency budgets and an SVG plot for each task and difficulty |
 
 Use the file paths and inclusive training step ranges in `complete.json`. A failed attempt can contain diagnostics for steps beyond its last checkpoint. Ignore those abandoned tails when combining segments. Validation diagnostics use the [untimed replay](#geometry-diagnostics) after the eight-depth sweep.
 
 The full pilot produces 88 summary groups, one per task, difficulty and cycle count. Copy has one difficulty. Register and bracket each have five. For each quality or cost metric, `arms` contains individual seed values, the arithmetic mean and the sample standard deviation divided by the square root of the seed count. Standard error is null with one seed. `paired_differences` uses the same statistics **after** subtracting the two measurements for each seed. For example, a negative `mobius_minus_clipped` for bits per byte favors Möbius. A positive difference for exact match favors Möbius.
 
-These comparisons hold data and cycle count fixed. Look at the measured throughput, forward time, latency, block calls and available CUDA memory measurements alongside quality. Equal cycle counts can have different costs. A matched-cost claim needs a separate comparison and independent confirmation.
+The fixed-depth summary holds data and cycle count fixed. Equal cycle counts can have different costs. Use the following analysis to compare quality under a common inference budget.
+
+## Matched-cost comparisons
+
+For each task, length, seed and geometry, select the **largest cycle count** whose measured full-batch `p50_ms` fits the budget, including equality. Only latency and depth enter selection. A deeper model can score worse. Ties and out-of-order timings follow the same rule. All selected points are actual measurements. The budget is an upper bound, so actual latencies can differ.
+
+The default grid starts when every geometry and seed has an affordable depth. It includes every measured latency where any selection subsequently changes. Add specific budgets in milliseconds with `--budgets-ms`. If a requested budget is too small for even one pairing, its entry lists the missing geometries and seeds and has null metrics. A budget larger than all measurements keeps the deepest observed runs.
+
+Each group in `matched_cost.json` contains the task, difficulty, plotted metric and budget points. Look up `metrics.cycles.arms` and `metrics.p50_ms.arms` for the selected depths and actual latencies by seed. The other fields use the same units, paired differences and standard errors as `summary.json`. Curves show mean quality as a step function of budget. Markers and bars show changes in selected depths and ±1 standard error across seeds. With one seed, standard errors are null and bars are omitted. These bars do not quantify timing noise.
+
+### Declaring a pilot endpoint
+
+The following example only validates an illustrative protocol. Choose the endpoint and useful gain for the study before inspecting results.
+
+```bash
+.venv/bin/python -m geoloop.experiment --dry-run --device cuda \
+  --output runs/phase2-pilot --budgets-ms 5 10 20 \
+  --primary-task register --primary-length 64 --primary-budget-ms 10 --min-gain 0.02
+```
+
+The runner freezes these options in the manifest when training starts. Repeat them when resuming. The primary budget is included automatically for its chosen difficulty. For register or bracket, specify the command or pair count with `--primary-length`. Gain is the increase in exact-match fraction, so 0.02 means two percentage points. For copy, omit the length and use the reduction in bits per byte.
+
+The verdict is `positive_pilot` only if the mean paired gain of Möbius over **each** control strictly exceeds the declared threshold. Equality within floating-point tolerance counts as a tie. Otherwise the status is `threshold_not_met` or `insufficient_coverage`. Without a declaration the verdict is null. This rule screens effect sizes. Confirm a positive result on independent seeds before drawing conclusions.
+
+### Analyzing completed runs
+
+```bash
+.venv/bin/python -m geoloop.experiment --output runs/phase2-pilot --analyze-only
+.venv/bin/python -m geoloop.experiment --output runs/phase2-pilot --analyze-only --budgets-ms 6 12
+```
+
+The first command rebuilds the comparison and curves from the completed manifest and checksum-verified sweeps, including for older experiments without a declared endpoint. It needs the run status, manifest, job completion indexes and sweep files. It launches no workers and requires no GPU. The second command writes a separate report and curves under `exploratory/` with no verdict. Analysis cannot add or change a primary endpoint.
 
 ## Geometry diagnostics
 

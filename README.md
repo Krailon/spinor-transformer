@@ -4,7 +4,7 @@
 
 This project builds a causal, weight-tied Transformer from scratch in PyTorch. Its main experiment replaces normalized residual addition with a bounded Möbius update. A second experiment adds rotations. Both use ordinary real tensors. The goal is to identify which change, if any, improves held-out prediction, reasoning or inference cost.
 
-**Status • Phase 2 • Paired experiment runner**
+**Status • Phase 2 • Matched inference latency**
 
 The [spherical Transformer](src/geoloop/README.md#sphere-updates) supports normalized addition, saturation-matched clipping and bounded Möbius updates in the shared core. The [matched configurations](configs/README.md#shared-core-geometry) cover all three synthetic benchmarks. Optional [geometry diagnostics](docs/reproducibility.md#geometry-diagnostics) track state movement, norm drift, anchor alignment, saturation, gradients and oscillation across cycles. No language-model or reasoning results have been reproduced here.
 
@@ -37,6 +37,8 @@ Delayed copy is the default benchmark. Two more tasks score one answer per promp
 Both tasks train on 8–32 commands or pairs and reserve lengths 64 and 128 for extrapolation.
 
 Preview the [Phase 2 experiment matrix](docs/reproducibility.md#phase-2-experiment-runner) with `.venv/bin/python -m geoloop.experiment --dry-run`. This validates all 27 combinations of task, geometry and seed without training or writing run files.
+
+The runner compares the three geometries at both fixed depths and [shared latency budgets](docs/reproducibility.md#matched-cost-comparisons). It exports per-seed measurements, paired differences and quality curves with standard error bars. A pilot verdict requires a primary endpoint and minimum gain declared before training.
 
 Use [depth evaluation](docs/reproducibility.md#depth-evaluation) to score one checkpoint on the same validation examples at 1, 2, 3, 4, 6, 8, 12 and 16 cycles. For an existing checkpoint, run
 
@@ -204,6 +206,7 @@ See the conventions for [source](src/geoloop/README.md), [configs](configs/READM
 | `src/geoloop/config.py`, `checkpoint.py` | Validated settings and resumable training state |
 | `src/geoloop/train.py`, `evaluate.py` | Training, resume, single-depth validation and depth sweeps |
 | [`experiment.py`](src/geoloop/experiment.py), [`aggregate.py`](src/geoloop/aggregate.py) | Sequential experiment execution, recovery and paired summaries |
+| [`matched_cost.py`](src/geoloop/matched_cost.py), [`curves.py`](src/geoloop/curves.py) | Latency budgets, pilot decision rule and SVG quality curves |
 | `configs/`, `tests/`, `reports/` | Experiment definitions, CPU tests and frozen result tables |
 | `runs/<run_id>/` | Local logs, profiles and checkpoints. Exclude from Git |
 

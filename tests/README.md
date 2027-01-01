@@ -18,6 +18,8 @@ The suite covers configuration, delayed-copy sampling, attention and gradient pa
 
 [Runner tests](test_experiment.py) validate the 27-job dry run and aggregate synthetic sweep records for every difficulty. Temporary two-step configurations exercise the training and evaluation subprocesses on CPU and CUDA. Recovery tests interrupt training, fail evaluation, verify replay and check that corrupt artifacts and changed protocols prevent reuse.
 
+[Matched-cost tests](test_matched_cost.py) check latency ties, out-of-order measurements, missing coverage, paired differences, primary endpoint rules and SVG uncertainty bars. The runner suite also checks byte-for-byte report replay and separation of exploratory budgets from the original verdict.
+
 - Keep fast deterministic tests on CPU. Mark cases requiring a CUDA device with `gpu` and expensive cases with `slow`. Make GPU-specific setup safe to collect in a CPU-only environment.
 - Use pytest for explicit examples and regressions. Use Hypothesis for randomized invariants, with bounded shapes and explicit degenerate cases. CI selects the built-in `ci` profile. Preserve failing examples as regression cases and record any replay seed and Hypothesis version.
 - Compare geometric identities and gradients against FP64 references. State absolute and relative tolerances with a reason. Test suffix perturbations, parameter reuse and checkpoint resumption before interpreting training results.
