@@ -1,6 +1,6 @@
 # Research roadmap
 
-**Current stage — Phase 1, step 4.** The [baselines](../src/geoloop/README.md) support fixed and random depth, optional input anchoring and full or truncated backpropagation. [Depth evaluation](reproducibility.md#depth-evaluation) measures validation quality and full-sequence inference cost. The first research deliverable remains a paired curve across seeds.
+**Current stage — Phase 2, step 1.** The [sphere updates](../src/geoloop/README.md#sphere-updates) implement normalized addition, saturation-matched clipping and the bounded Möbius boost. [Geometry tests](../tests/test_geometry.py) check each operation independently. Next, connect these updates to the spherical Transformer while keeping field scaling and anchoring identical. Paired quality and inference cost measurements remain pending.
 
 The [research design](../README.md#experiments) defines the comparisons. Each phase should first satisfy the applicable [checks before scaling](../README.md#required-checks-before-scaling). Record negative and inconclusive findings, including when they end a line of investigation.
 

@@ -10,6 +10,8 @@ The suite covers configuration, delayed-copy sampling, attention and gradient pa
 
 [Bracket tests](test_bracket.py) parse prompts with an independent stack and verify the maximum depth, balanced validation labels and split assignment. They also check query-only gradients, checkpoint replay, exact-match and cross-entropy calculations, JSON Lines output and CUDA sweeps.
 
+[Geometry tests](test_geometry.py) check prototype parity, unit norms, zero-step identity, orthogonal covariance and inversion of a fixed boost. They check FP64 derivatives and verify that halving a small step reduces the difference between the boost and each control by approximately four. CPU and CUDA cases cover tiny, nearly opposite and saturated steps in FP32 and FP64.
+
 - Keep fast deterministic tests on CPU. Mark cases requiring a CUDA device with `gpu` and expensive cases with `slow`. Make GPU-specific setup safe to collect in a CPU-only environment.
 - Use pytest for explicit examples and regressions. Use Hypothesis for randomized invariants, with bounded shapes and explicit degenerate cases. CI selects the built-in `ci` profile. Preserve failing examples as regression cases and record any replay seed and Hypothesis version.
 - Compare geometric identities and gradients against FP64 references. State absolute and relative tolerances with a reason. Test suffix perturbations, parameter reuse and checkpoint resumption before interpreting training results.

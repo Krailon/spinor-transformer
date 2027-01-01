@@ -32,6 +32,18 @@ In training mode, `model(ids, cycles=R, gradient_cycles=G)` always runs all `R` 
 
 Without anchoring, a truncated microbatch sends no gradients to the embedding or prelude. With gradient accumulation, those parameters can still receive gradients from other microbatches whose depth fits the window. Evaluation uses all requested cycles regardless of the training window.
 
+## Sphere updates
+
+[`geoloop.geometry`](geometry.py) provides three differentiable functions with the same signature `(state, displacement) -> Tensor`. Each takes matching floating-point tensors on one device, shaped `[..., width]`. The last dimension holds one unit state and its proposed displacement $u$. The caller supplies the scale, including the factor $0.5/\sqrt{D}$ when converting a Post-RMSNorm field. These functions are independent of the Transformer and its checkpoints.
+
+| Function | Update |
+|---|---|
+| `normalized_add` | Apply PyTorch `F.normalize` to $s+u$ as in the current spherical baseline. Exact cancellation returns zero. |
+| `clipped_add` | Normalize $s+2p$. The added vector has length at most 0.8, so it cannot cancel a unit state. |
+| `mobius_boost` | Apply the [bounded Möbius map](../../README.md#a-bounded-möbius-residual-update) directly, without a final normalization. |
+
+The two bounded updates use the [prototype](../../examples/tiny_loop.py) parameterization $q=u/2$, $p=q/\sqrt{1+\|q\|^2/0.4^2}$. They share the same first-order tangential displacement as normalized addition. For a unit state, the boost denominator is at least 0.36. Passing the negated original displacement reverses a boost in exact arithmetic. Recomputing the field after the step can change that displacement.
+
 ## Training and validation
 
 `geoloop.config.Config.load(path)` reads the [TOML settings](../../configs/README.md). `geoloop.train.Trainer(config, device)` seeds Python, NumPy and PyTorch and constructs a fresh FP32 model and optimizer. `train_step()` averages microbatch gradients, clips their global norm, performs one AdamW update and advances the learning rate once. The return value is the mean loss in nats per target byte.
