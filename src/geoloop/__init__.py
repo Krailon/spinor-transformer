@@ -1,1 +1,1 @@
-"""Fixed-depth causal Transformer baselines for next-byte prediction."""
+"""Weight-tied causal Transformer baselines for next-byte prediction."""

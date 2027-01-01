@@ -1,4 +1,4 @@
-"""Portable checkpoint files and process RNG snapshots for Phase 0."""
+"""Portable checkpoint files and process RNG snapshots."""
 
 import random
 import subprocess

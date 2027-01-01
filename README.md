@@ -4,9 +4,9 @@
 
 This project builds a causal, weight-tied Transformer from scratch in PyTorch. Its main experiment replaces normalized residual addition with a bounded Möbius update. A second experiment adds rotations. Both use ordinary real tensors. The goal is to identify which change, if any, improves held-out prediction, reasoning or inference cost.
 
-**Status • Phase 0 baselines and correctness tests**
+**Status • Phase 1 • Delayed copy, register tracking and bracket depth**
 
-The [Phase 0 package](src/geoloop/README.md) implements two fixed-depth baselines, synthetic byte training and checkpoint evaluation. The standalone CPU example also illustrates the proposed geometric updates. No language-model or reasoning results have been reproduced here.
+The [model package](src/geoloop/README.md) implements two baselines with fixed or random training depth, synthetic byte training and checkpoint evaluation. The standalone CPU example also illustrates the proposed geometric updates. No language-model or reasoning results have been reproduced here.
 
 [Setup](#setup) · [Run the prototype](#run-the-prototype) · [Model](#model) · [Mathematics](#mathematics) · [Software stack](#software-stack) · [Experiments](#experiments) · [Evidence](#evidence) · [Reading list](#reading-list)
 
@@ -27,7 +27,20 @@ For NVIDIA GPUs use `uv sync --locked --extra cu132` instead. Choose one backend
 
 After CPU setup, run the [correctness suite](tests/README.md) with `.venv/bin/pytest -m "not gpu"`. It uses tiny synthetic inputs and temporary checkpoints. No corpus is required.
 
-Phase 0 implements a conventional Pre-RMSNorm Transformer and a unit-sphere Post-RMSNorm control. Both use the same fixed-depth architecture and full backpropagation. See [configuration and commands](configs/README.md). The anchor in the diagram below, random depth and geometric updates belong to later [research phases](docs/roadmap.md).
+Both the Pre-RMSNorm Transformer and the unit-sphere Post-RMSNorm control support fixed or random depth with optional input anchoring. The [paired configurations](configs/README.md) compare three fixed cycles with a uniform draw of 2–7 cycles per training microbatch. Each has full-gradient and two-cycle backpropagation variants. Choose a fixed evaluation depth with `--cycles`.
+
+Delayed copy is the default benchmark. Two more tasks score one answer per prompt.
+
+- [Register tracking](configs/README.md#register-tracking) asks for the latest value of a queried register after a sequence of writes.
+- [Bracket depth](configs/README.md#bracket-depth) asks for the maximum nesting depth of balanced parentheses. For example, `(()())` has depth 2.
+
+Both tasks train on 8–32 commands or pairs and reserve lengths 64 and 128 for extrapolation.
+
+Use [depth evaluation](docs/reproducibility.md#depth-evaluation) to score one checkpoint on the same validation examples at 1, 2, 3, 4, 6, 8, 12 and 16 cycles. For an existing checkpoint, run
+
+```bash
+.venv/bin/python -m geoloop.evaluate --checkpoint runs/pre/last.pt --sweep
+```
 
 The first research milestone is a curve of **held-out quality against measured inference cost** with paired seeds. A flat or negative result still tells us whether the geometry is worth its cost.
 
@@ -183,10 +196,10 @@ See the conventions for [source](src/geoloop/README.md), [configs](configs/READM
 | `src/geoloop/model.py` | Embedding, prelude, shared core, coda and output |
 | `src/geoloop/geometry.py` (planned) | Tangent projection, bounded boost, rotation, optional ball operations |
 | `src/geoloop/attention.py` | QKV, RoPE, mask tests, later grouped queries |
-| `src/geoloop/loop.py` (planned) | Depth sampling, detachment, anchor and halting |
-| `src/geoloop/data.py` | Deterministic delayed-copy byte sequences |
+| `src/geoloop/loop.py` | Deterministic training depth selection |
+| `src/geoloop/data.py` | Deterministic delayed copy, register tracking, bracket depth and target selection |
 | `src/geoloop/config.py`, `checkpoint.py` | Validated settings and resumable training state |
-| `src/geoloop/train.py`, `evaluate.py` | Training, resume and fixed-depth validation |
+| `src/geoloop/train.py`, `evaluate.py` | Training, resume, single-depth validation and depth sweeps |
 | `configs/`, `tests/`, `reports/` | Experiment definitions, CPU tests and frozen result tables |
 | `runs/<run_id>/` | Local logs, profiles and checkpoints. Exclude from Git |
 
@@ -196,7 +209,11 @@ Keep the update function independent of the field network. Give each integrator 
 
 ### Training the recurrent core
 
-For each optimizer microbatch, draw $k$ uniformly from 0 through 5. Compute the prelude anchor once with gradients. Run $k$ shared cycles with gradients disabled, detach the resulting state, then run two differentiable cycles with the **original, live** anchor. Backpropagate through those cycles, the coda and the anchor path. Share all core weights and scalar rates across cycles. Keep the initial fixed-depth control at three cycles.
+Training uses full gradients by default. Set `training.gradient_cycles = 2` to backpropagate through the final two passes of the shared core. Each pass includes every core block. The following procedure describes the [anchored random-depth configuration](configs/phase1_random_anchor_truncated_copy_pre.toml).
+
+For each training microbatch, sample a total depth of $k+2$ cycles with $k$ uniform from 0 through 5. Compute the prelude anchor once with gradients. If $k>0$, run $k$ shared cycles with gradients disabled and detach the resulting state. When $k=0$, preserve the full gradient path. Run the final two differentiable cycles with the **original, live** anchor. Backpropagate through those cycles, the coda and the anchor path.
+
+**Unanchored control.** When truncation cuts the recurrent path and the anchor is off, that microbatch contributes no gradient to the embedding or prelude. At fixed depth three with a two-cycle window, those parameters stay at initialization.
 
 This [Huginn-inspired procedure](https://arxiv.org/abs/2502.05171) trains over 2–7 cycles with an average of 4.5 forward cycles. It stores activations for two differentiable core cycles. Forward compute still grows with $k$. Better scores at six cycles are within the training range. Eight, twelve and sixteen cycles test extrapolation. Randomized training alone proves neither contraction nor convergence.
 
@@ -218,7 +235,7 @@ This [Huginn-inspired procedure](https://arxiv.org/abs/2502.05171) trains over 2
 ### Measurements and decision rules
 
 - **Prediction.** Report bits per byte as total negative log likelihood in nats divided by scored bytes and $\ln 2$. Score the same target bytes at every context length, varying only available prefix. Separate warmup bytes from scored targets.
-- **Reasoning.** Start with delayed copy and tracking a register through overwrite commands. Generate disjoint examples and hold out longer sequences and more operations. Add associative recall, bracket depth, tree navigation and Sudoku only with reliable scoring. Report exact match and performance by difficulty.
+- **Reasoning.** Start with delayed copy, tracking a register through overwrite commands and finding maximum bracket depth. Generate disjoint examples and hold out longer sequences and more operations. Add associative recall, tree navigation and Sudoku only with reliable scoring. Report exact match and performance by difficulty.
 - **Stability.** Track per-depth loss, angular step, norm drift, anchor alignment, gradient norm, saturation, oscillation and output KL. On small samples estimate Jacobian amplification with Jacobian-vector products. Monitor both centered and uncentered effective rank $r=\exp(-\sum_j p_j\log p_j)$, where $p_j$ are normalized eigenvalues of the feature second moment after optional centering. Rank alone cannot establish useful reasoning.
 - **Budget.** Report unique parameters, total block evaluations, bytes seen, estimated FLOPs, wall time, throughput, p50/p95 latency and peak allocated VRAM. Run separate equal-data and equal-compute comparisons. Warm up kernels, synchronize the GPU around timing and distinguish prefill from decoding.
 - **Statistics.** Pair seeds and sample order. Publish individual runs, mean paired differences and uncertainty. Three seeds are a screen. Before a larger run, freeze the primary endpoint and a minimum useful effect, then confirm with additional seeds. Retain failures and report tuning budgets.

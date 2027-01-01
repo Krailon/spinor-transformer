@@ -9,11 +9,60 @@ The [CPU prototype](../README.md#run-the-prototype) is a memorization and causal
 3. Use seed 7, one CPU thread, three loops and 80 optimizer steps. Record the initial and final cross-entropy in nats per symbol and the largest absolute deviation of the final state norms from one.
 4. The loss should decrease and maximum norm error should be below `1e-4`. The suffix perturbation must leave the logits at the first eight positions unchanged within `atol=rtol=1e-5`. The rounded observations in the README provide context. Small floating-point differences are expected.
 
-## Phase 0 correctness
+## Fixed and random depth
 
-Run `.venv/bin/pytest -m "not gpu"` in the locked CPU environment. Both baselines use synthetic [delayed-copy bytes](../data/README.md) with fixed depth. The suite checks that training from a saved optimizer boundary reproduces the same CPU losses, parameters, moments, schedule and RNG draws as uninterrupted execution. It uses one CPU thread and temporary files. No pilot training or research report is required.
+To isolate anchoring, select [paired configurations](../configs/README.md) with the same normalization and depth policy. Only `model.anchor_strength` changes. Initialization, bytes and sampled depths remain paired. Earlier checkpoints default to zero strength. Resuming requires the same strength, including when the original checkpoint omitted the setting.
+
+To isolate truncation, change only `training.gradient_cycles`. Record both forward depth and the number of differentiable cycles. Earlier checkpoints omit the window and resume with full gradients. A different window requires a new run. Compare gradient values only across identical differentiable windows.
+
+Run `.venv/bin/pytest -m "not gpu"` in the locked CPU environment. With both depth policies, the suite checks that training from a saved optimizer boundary reproduces the same CPU losses, parameters, moments, schedule and RNG draws as uninterrupted execution. It uses one CPU thread and temporary files.
+
+For random training depth, [the sampler](../src/geoloop/loop.py) seeds a local NumPy generator with `[seed, 2, index]`. Streams 0 and 1 supply [training and validation bytes](../data/README.md). The global microbatch index is the saved cursor plus the offset within the current optimizer step. Matching seeds and indices pair depths across architectures without changing the data. Evaluation does not advance the cursor. Phase 0 checkpoints omit the bounds and resume at their original fixed depth.
 
 For replay, retain the original code revision and lockfile with the [configuration](../configs/README.md). The checkpoint contains the resolved configuration and cursor. Synthetic data is regenerated directly from the seed, split and microbatch index. CUDA tests check device execution and restoration of GPU RNG state. Exact replay across different devices, drivers or backends is not guaranteed.
+
+## Depth evaluation
+
+Run from the repository root with an existing delayed-copy checkpoint. The first command uses the standard depths of 1, 2, 3, 4, 6, 8, 12 and 16 cycles. The second selects three depths and saves one JSON object per depth in a new file.
+
+```bash
+.venv/bin/python -m geoloop.evaluate --checkpoint runs/pre/last.pt --sweep
+.venv/bin/python -m geoloop.evaluate --checkpoint runs/pre/last.pt --sweep 3 6 12 \
+  --warmup 2 --batches 20 --jsonl runs/pre/depths.jsonl
+```
+
+Use `--device cuda` in the [GPU environment](hardware.md) for CUDA measurements. Custom depths must be distinct positive integers. They run in the requested order. For single-depth scoring without timing, use `--cycles N` instead of `--sweep`. Single-depth scoring still defaults to one validation batch at the checkpoint's configured depth.
+
+Each depth starts with two unscored forwards on validation batch zero by default. The evaluator then regenerates the same 20 validation batches at every depth, beginning at index zero. Each batch gets an independent full forward in inference mode. The training depth sampler and gradient window are inactive. Use `--warmup 0` only when cold-start effects are acceptable.
+
+| Field | Definition |
+|---|---|
+| `bits_per_byte` | Total negative log likelihood in nats divided by scored targets and ln 2. All shifted bytes count. |
+| `accuracy` | Fraction of targets whose byte matches the highest logit, including the initial unpredictable bytes. |
+| `block_evaluations` | Scored batches × (2 + core blocks × cycles). Each block call processes the full batch. |
+| `bytes_per_second` | Scored target bytes divided by total measured forward seconds. |
+| `p50_ms`, `p95_ms` | Median and linearly interpolated 95th percentile of full-batch latency, in milliseconds. |
+| `peak_cuda_bytes` | Maximum PyTorch memory allocated on the device during any scored forward, including resident model and inputs. CPU records use JSON null. |
+
+The wall clock covers embedding through logits, excluding batch construction, device transfer, warmup and metric computation. CUDA synchronizes before and after each timed forward and resets peak memory statistics before timing. Use an isolated process for memory measurements. This measures teacher-forced full-sequence inference. Autoregressive decoding requires a separate benchmark.
+
+JSON Lines also includes raw counts and totals, checkpoint path and step, resolved configuration, checkpoint and evaluation revisions when available, device, PyTorch build, precision, thread count and sampling settings. Use the same validation seed, shapes, batch count, device and warmup protocol for paired comparisons. Increase the sample count before drawing conclusions about tail latency.
+
+### Register evaluation
+
+The evaluator selects the task saved in the checkpoint. For [register tracking](../data/README.md#register-tracking), the CLI scores 8, 16, 32, 64 and 128 writes separately. The last two lengths are beyond the training range. Use `--commands N` for one of these lengths. Both single-depth scoring and sweeps regenerate identical histories and queries across depths for a given seed, batch size and command count.
+
+Each prompt contributes one answer. `exact_match` is the fraction whose highest logit at the query position selects the correct byte. `nats_per_answer` is the mean cross-entropy over the full vocabulary at those positions. Sweep timing covers the entire prompt and reports `answers_per_second` along with batch latency, block evaluations and CUDA memory. Compare each difficulty separately because longer prompts require more work.
+
+JSON Lines contains one record per command count and depth. The generic fields use the same single-byte answers, so `targets` counts queries, `accuracy` equals `exact_match` and `bytes_per_second` equals `answers_per_second`. Neither throughput field counts prompt bytes. See the [example commands](../configs/README.md#register-tracking).
+
+### Bracket evaluation
+
+The [bracket task](../data/README.md#bracket-depth) measures maximum nesting depth. The CLI reports each length separately at 8, 16, 32, 64 and 128 pairs. Use `--pairs N` to select one. The last two lengths test extrapolation. Model depth (`cycles`) varies independently of the target nesting depth (2–6). Every cycle count sees the same validation prompts for a given seed, batch size and length.
+
+Use a multiple of five examples per length for equal representation of each answer. The default sweep scores 20 batches of two examples with the supplied configurations, giving eight examples per depth label. For untimed scoring, the default is one batch. Use `--batches 5` with the supplied batch size for two examples per label.
+
+Each JSON Lines record describes one `pairs` and `cycles` combination. As in [register evaluation](#register-evaluation), `exact_match` and `nats_per_answer` score the final query over all 256 logits. The timer covers the entire prompt and throughput counts answers per second. See the [example commands](../configs/README.md#bracket-depth).
 
 ## Run record for future experiments
 

@@ -1,6 +1,6 @@
 # Development environment
 
-The repository includes the [Phase 0 package](../src/geoloop/README.md) and an independent [CPU example](../examples/tiny_loop.py). A locked sync installs the package in editable mode through uv_build.
+The repository includes the [model package](../src/geoloop/README.md) and an independent [CPU example](../examples/tiny_loop.py). A locked sync installs the package in editable mode through uv_build.
 
 ## Install uv
 

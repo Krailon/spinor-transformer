@@ -1,7 +1,8 @@
-"""Fixed-depth, weight-tied next-byte prediction."""
+"""Weight-tied next-byte prediction."""
 
 import math
 
+import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
@@ -40,10 +41,15 @@ class Block(nn.Module):
             return F.normalize(state + 0.5 * field / self.scale, dim=-1)
         return state + field
 
-    def forward(self, state: Tensor, positions: Tensor) -> Tensor:
+    def forward(
+        self, state: Tensor, positions: Tensor, anchor_field: Tensor | None = None
+    ) -> Tensor:
         attention = self.attention(self.scale * self.attn_norm(state), positions)
         state = self.update(state, attention)
-        return self.update(state, self.mlp(self.scale * self.mlp_norm(state)))
+        field = self.mlp(self.scale * self.mlp_norm(state))
+        if anchor_field is not None:
+            field = field + anchor_field
+        return self.update(state, field)
 
 
 class LoopedTransformer(nn.Module):
@@ -63,8 +69,28 @@ class LoopedTransformer(nn.Module):
         table = rotary_table(config.context, config.width // config.heads)
         self.register_buffer("positions", table, persistent=False)
 
-    def forward(self, ids: Tensor) -> Tensor:
-        """Map integer byte IDs [B, L] to next-byte logits [B, L, 256]."""
+    def _run_core(
+        self, state: Tensor, positions: Tensor, anchor_field: Tensor | None, cycles: int
+    ) -> Tensor:
+        for _ in range(cycles):
+            for block in self.core:
+                state = block(state, positions, anchor_field=anchor_field)
+        return state
+
+    def forward(
+        self, ids: Tensor, *, cycles: int | None = None, gradient_cycles: int | None = None
+    ) -> Tensor:
+        """Map [B, L] IDs to [B, L, 256] logits, optionally limiting training gradients
+        to the last gradient_cycles complete passes through the shared core.
+        """
+        if cycles is None:
+            cycles = self.config.cycles
+        if type(cycles) is not int or cycles <= 0:
+            raise ValueError("cycles must be a positive integer")
+        if gradient_cycles is not None and (
+            type(gradient_cycles) is not int or gradient_cycles <= 0
+        ):
+            raise ValueError("gradient_cycles must be a positive integer")
         if ids.ndim != 2 or not 1 <= ids.size(1) <= self.config.context:
             raise ValueError("expected [batch, length] with length in [1, context]")
         state = self.embedding(ids)
@@ -72,9 +98,19 @@ class LoopedTransformer(nn.Module):
         if self.config.norm == "post":
             state = F.normalize(state, dim=-1)
         state = self.prelude(state, positions)
-        for _ in range(self.config.cycles):
-            for block in self.core:
-                state = block(state, positions)
+        anchor_field = None
+        if self.config.anchor_strength:
+            # Convert the unit direction to MLP output units once. The post update
+            # converts the combined field back to sphere coordinates.
+            gain = self.config.anchor_strength * math.sqrt(self.config.width)
+            anchor_field = gain * F.normalize(state, dim=-1)
+        if self.training and gradient_cycles is not None and gradient_cycles < cycles:
+            with torch.no_grad():
+                state = self._run_core(state, positions, anchor_field, cycles - gradient_cycles)
+            # Cut only the recurrent path. The original anchor still links to the prelude.
+            state = state.detach()
+            cycles = gradient_cycles
+        state = self._run_core(state, positions, anchor_field, cycles)
         state = self.coda(state, positions)
         if self.config.norm == "post":
             state = math.sqrt(self.config.width) * state

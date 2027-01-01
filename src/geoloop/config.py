@@ -1,4 +1,4 @@
-"""Validated Phase 0 model and optimizer settings. Lengths are in bytes."""
+"""Validated model and training settings. Lengths are in bytes."""
 
 import math
 import tomllib
@@ -7,6 +7,11 @@ from pathlib import Path
 from typing import Any, Literal
 
 Norm = Literal["pre", "post"]
+Task = Literal["copy", "register", "bracket"]
+REGISTER_LENGTHS = (8, 16, 32, 64, 128)
+REGISTER_TRAIN_RANGE = (8, 32)
+BRACKET_LENGTHS = (8, 16, 32, 64, 128)
+BRACKET_TRAIN_RANGE = (8, 32)
 
 
 def _positive_ints(**values: int) -> None:
@@ -24,6 +29,7 @@ class ModelConfig:
     context: int = 512
     core_blocks: int = 2
     cycles: int = 3
+    anchor_strength: float = 0.0
 
     def __post_init__(self) -> None:
         if self.norm not in ("pre", "post"):
@@ -38,6 +44,12 @@ class ModelConfig:
         )
         if self.width % (2 * self.heads):
             raise ValueError("width must be divisible by heads with an even RoPE head dimension")
+        if (
+            type(self.anchor_strength) not in (int, float)
+            or not math.isfinite(self.anchor_strength)
+            or self.anchor_strength < 0
+        ):
+            raise ValueError("anchor_strength must be finite and nonnegative")
 
 
 @dataclass(frozen=True)
@@ -50,8 +62,14 @@ class TrainConfig:
     weight_decay: float = 0.01
     clip_norm: float = 1.0
     delay: int = 8
+    min_cycles: int | None = None
+    max_cycles: int | None = None
+    gradient_cycles: int | None = None
+    task: Task = "copy"
 
     def __post_init__(self) -> None:
+        if self.task not in ("copy", "register", "bracket"):
+            raise ValueError("task must be 'copy', 'register' or 'bracket'")
         _positive_ints(
             batch_size=self.batch_size,
             accumulation=self.accumulation,
@@ -60,6 +78,14 @@ class TrainConfig:
         )
         if type(self.seed) is not int or not 0 <= self.seed < 2**32:
             raise ValueError("seed must be an unsigned 32-bit integer")
+        if self.gradient_cycles is not None:
+            _positive_ints(gradient_cycles=self.gradient_cycles)
+        if self.min_cycles is not None or self.max_cycles is not None:
+            if self.min_cycles is None or self.max_cycles is None:
+                raise ValueError("min_cycles and max_cycles must be specified together")
+            _positive_ints(min_cycles=self.min_cycles, max_cycles=self.max_cycles)
+            if self.min_cycles > self.max_cycles:
+                raise ValueError("min_cycles must not exceed max_cycles")
         for key, value in (
             ("learning_rate", self.learning_rate),
             ("weight_decay", self.weight_decay),
@@ -80,8 +106,12 @@ class Config:
     training: TrainConfig
 
     def __post_init__(self) -> None:
-        if self.training.delay > self.model.context:
+        if self.training.task == "copy" and self.training.delay > self.model.context:
             raise ValueError("delay must fit within the context")
+        if self.training.task == "register" and self.model.context < 2 * max(REGISTER_LENGTHS) + 1:
+            raise ValueError("register tracking requires context >= 257 for 128 writes and a query")
+        if self.training.task == "bracket" and self.model.context < 2 * max(BRACKET_LENGTHS) + 1:
+            raise ValueError("bracket depth requires context >= 257 for 128 pairs and a query")
 
     @classmethod
     def from_dict(cls, settings: dict[str, Any]) -> "Config":

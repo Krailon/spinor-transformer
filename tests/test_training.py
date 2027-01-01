@@ -15,6 +15,7 @@ from torch import nn
 from geoloop import evaluate, train
 from geoloop.config import Config
 from geoloop.data import copy_batch
+from geoloop.loop import training_cycles
 from geoloop.train import Trainer, lr_factor
 
 
@@ -30,7 +31,7 @@ def test_learns_fixed_batch(config: Config) -> None:
     settings = replace(config.training, steps=20, accumulation=1, learning_rate=0.01)
     trainer = Trainer(replace(config, training=settings))
     batch = copy_batch(trainer.config, "train", 0, trainer.device)
-    with patch("geoloop.train.copy_batch", return_value=batch):
+    with patch("geoloop.data.copy_batch", return_value=batch):
         losses = [trainer.train_step() for _ in range(settings.steps)]
     assert losses[-1] < losses[0] * 0.75
     with pytest.raises(ValueError, match="budget"):
@@ -70,7 +71,8 @@ def test_validation_accounting(config: Config) -> None:
         evaluate.evaluate(trainer.model, config, 0)
 
 
-def test_exact_resume(config: Config, tmp_path: Path) -> None:
+def test_exact_resume(gradient_config: Config, tmp_path: Path) -> None:
+    config = gradient_config
     original = Trainer(config)
     path = tmp_path / "run" / "checkpoint.pt"
     original.train_step()
@@ -126,22 +128,33 @@ def test_cli(
     assert failure.value.code == 2
     monkeypatch.setattr("sys.argv", [*args, "--resume"])
     train.main()
-    monkeypatch.setattr("sys.argv", ["evaluate", "--checkpoint", str(checkpoint)])
+    monkeypatch.setattr("sys.argv", ["evaluate", "--checkpoint", str(checkpoint), "--cycles", "12"])
     evaluate.main()
     output = capsys.readouterr().out
     assert output.count("step=1") == 1 and "targets=16 bits_per_byte=" in output
+    assert "cycles=12" in output
 
 
 @pytest.mark.gpu
-def test_cuda_step_and_resume(config: Config, tmp_path: Path) -> None:
+def test_cuda_step_and_resume(gradient_config: Config, tmp_path: Path) -> None:
+    config = gradient_config
     if not torch.cuda.is_available():
         pytest.skip("CUDA unavailable")
     trainer = Trainer(config, "cuda")
     assert math.isfinite(trainer.train_step())
-    assert all(
-        p.grad is not None and p.grad.is_cuda and torch.isfinite(p.grad).all()
-        for p in trainer.model.parameters()
+    window = config.training.gradient_cycles
+    detached = window is not None and all(
+        training_cycles(config, i) > window for i in range(trainer.cursor)
     )
+    for name, p in trainer.model.named_parameters():
+        if (
+            detached
+            and not config.model.anchor_strength
+            and name.startswith(("embedding.", "prelude."))
+        ):
+            assert p.grad is None
+        else:
+            assert p.grad is not None and p.grad.is_cuda and torch.isfinite(p.grad).all()
     path = tmp_path / "cuda.pt"
     trainer.save(path)
     rng = torch.rand(3, device="cuda")
@@ -149,4 +162,4 @@ def test_cuda_step_and_resume(config: Config, tmp_path: Path) -> None:
     restored.resume(path)
     assert torch.equal(rng, torch.rand(3, device="cuda"))
     assert math.isfinite(restored.train_step())
-    assert math.isfinite(evaluate.evaluate(restored.model, config, 1).bits_per_byte)
+    assert math.isfinite(evaluate.evaluate(restored.model, config, 1, cycles=8).bits_per_byte)
