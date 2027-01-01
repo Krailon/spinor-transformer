@@ -1,0 +1,82 @@
+"""Fixed-depth, weight-tied next-byte prediction."""
+
+import math
+
+import torch.nn.functional as F
+from torch import Tensor, nn
+
+from .attention import CausalAttention, rotary_table
+from .config import ModelConfig
+
+VOCAB_SIZE = 256
+
+
+class SwiGLU(nn.Module):
+    def __init__(self, width: int, hidden: int) -> None:
+        super().__init__()
+        self.gate_up = nn.Linear(width, 2 * hidden, bias=False)
+        self.down = nn.Linear(hidden, width, bias=False)
+
+    def forward(self, x: Tensor) -> Tensor:
+        gate, up = self.gate_up(x).chunk(2, dim=-1)
+        out: Tensor = self.down(F.silu(gate) * up)
+        return out
+
+
+class Block(nn.Module):
+    """Attention then feed-forward, with a separate residual step for each field."""
+
+    def __init__(self, config: ModelConfig) -> None:
+        super().__init__()
+        self.attention = CausalAttention(config)
+        self.mlp = SwiGLU(config.width, config.hidden)
+        self.spherical = config.norm == "post"
+        self.scale = math.sqrt(config.width) if self.spherical else 1.0
+        self.attn_norm = nn.Identity() if self.spherical else nn.RMSNorm(config.width)
+        self.mlp_norm = nn.Identity() if self.spherical else nn.RMSNorm(config.width)
+
+    def update(self, state: Tensor, field: Tensor) -> Tensor:
+        if self.spherical:
+            return F.normalize(state + 0.5 * field / self.scale, dim=-1)
+        return state + field
+
+    def forward(self, state: Tensor, positions: Tensor) -> Tensor:
+        attention = self.attention(self.scale * self.attn_norm(state), positions)
+        state = self.update(state, attention)
+        return self.update(state, self.mlp(self.scale * self.mlp_norm(state)))
+
+
+class LoopedTransformer(nn.Module):
+    """One untied prelude, a repeated group of blocks and one untied coda."""
+
+    positions: Tensor
+
+    def __init__(self, config: ModelConfig) -> None:
+        super().__init__()
+        self.config = config
+        self.embedding = nn.Embedding(VOCAB_SIZE, config.width)
+        self.prelude = Block(config)
+        self.core = nn.ModuleList(Block(config) for _ in range(config.core_blocks))
+        self.coda = Block(config)
+        self.final_norm = nn.RMSNorm(config.width) if config.norm == "pre" else nn.Identity()
+        self.readout = nn.Linear(config.width, VOCAB_SIZE, bias=False)
+        table = rotary_table(config.context, config.width // config.heads)
+        self.register_buffer("positions", table, persistent=False)
+
+    def forward(self, ids: Tensor) -> Tensor:
+        """Map integer byte IDs [B, L] to next-byte logits [B, L, 256]."""
+        if ids.ndim != 2 or not 1 <= ids.size(1) <= self.config.context:
+            raise ValueError("expected [batch, length] with length in [1, context]")
+        state = self.embedding(ids)
+        positions = self.positions[: ids.size(1)].to(dtype=state.dtype)
+        if self.config.norm == "post":
+            state = F.normalize(state, dim=-1)
+        state = self.prelude(state, positions)
+        for _ in range(self.config.cycles):
+            for block in self.core:
+                state = block(state, positions)
+        state = self.coda(state, positions)
+        if self.config.norm == "post":
+            state = math.sqrt(self.config.width) * state
+        logits: Tensor = self.readout(self.final_norm(state))
+        return logits

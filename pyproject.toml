@@ -1,9 +1,14 @@
+[build-system]
+requires = ["uv_build==0.14.0"]
+build-backend = "uv_build"
+
 [project]
 name = "geoloop"
 version = "0.1.0"
 description = "Geometric Looped Transformers research workspace"
 readme = "README.md"
 license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12.16,<3.13"
 dependencies = ["numpy==2.6.0"]
 
@@ -16,7 +21,6 @@ experiments = ["matplotlib", "tensorboard"]
 dev = ["hypothesis", "mypy", "pytest", "ruff"]
 
 [tool.uv]
-package = false
 required-version = "==0.14.0"
 environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
 conflicts = [[{ extra = "cpu" }, { extra = "cu132" }]]
@@ -60,7 +64,6 @@ show_error_codes = true
 [tool.pytest.ini_options]
 minversion = "8.0"
 testpaths = ["tests"]
-pythonpath = ["src"]
 addopts = "--strict-config --strict-markers -ra"
 markers = [
   "gpu: requires a CUDA-capable GPU",

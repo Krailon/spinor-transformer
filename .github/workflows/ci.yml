@@ -26,20 +26,12 @@ jobs:
           test "$(.venv/bin/python --version)" = "Python $(cat .python-version)"
       - name: Check CUDA resolution without installation
         run: uv sync --locked --dry-run --extra cu132
-      - name: Check project metadata and CPU example
+      - name: Check formatting, lint and types
         run: |
-          .venv/bin/ruff check pyproject.toml examples
-          .venv/bin/ruff format --check examples
-          .venv/bin/mypy examples
-          .venv/bin/pytest --help > /dev/null
+          .venv/bin/ruff check pyproject.toml examples src tests
+          .venv/bin/ruff format --check examples src tests
+          .venv/bin/mypy examples src tests
       - name: Run all three CPU prototype modes
         run: .venv/bin/python examples/tiny_loop.py
-      - name: Lint, format check and type check Python files
-        if: hashFiles('src/**/*.py', 'tests/**/*.py', 'src/**/*.pyi', 'tests/**/*.pyi') != ''
-        run: |
-          .venv/bin/ruff check src tests
-          .venv/bin/ruff format --check src tests
-          .venv/bin/mypy src tests
       - name: Run the fast CPU test suite
-        if: hashFiles('tests/**/test_*.py', 'tests/**/*_test.py') != ''
         run: .venv/bin/pytest --hypothesis-profile=ci -m "not gpu and not slow"
