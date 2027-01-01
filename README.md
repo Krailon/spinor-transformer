@@ -4,7 +4,7 @@
 
 This project builds a causal, weight-tied Transformer from scratch in PyTorch. Its main experiment replaces normalized residual addition with a bounded Möbius update. A second experiment adds rotations. Both use ordinary real tensors. The goal is to identify which change, if any, improves held-out prediction, reasoning or inference cost.
 
-**Status • Phase 1, step 1 • Random training depth**
+**Status • Phase 1, step 2 • Optional input anchoring**
 
 The [model package](src/geoloop/README.md) implements two baselines with fixed or random training depth, synthetic byte training and checkpoint evaluation. The standalone CPU example also illustrates the proposed geometric updates. No language-model or reasoning results have been reproduced here.
 
@@ -27,7 +27,7 @@ For NVIDIA GPUs use `uv sync --locked --extra cu132` instead. Choose one backend
 
 After CPU setup, run the [correctness suite](tests/README.md) with `.venv/bin/pytest -m "not gpu"`. It uses tiny synthetic inputs and temporary checkpoints. No corpus is required.
 
-The Pre-RMSNorm Transformer and unit-sphere Post-RMSNorm control support three fixed cycles (Phase 0) or a uniform draw of 2–7 cycles per training microbatch (Phase 1). Both backpropagate through all cycles. Use [the paired configurations](configs/README.md) and choose a fixed evaluation depth with `--cycles`. Anchor injection and truncated gradients remain [future work](docs/roadmap.md).
+Both the Pre-RMSNorm Transformer and the unit-sphere Post-RMSNorm control support fixed or random depth with optional input anchoring. The [paired configurations](configs/README.md) compare three fixed cycles with a uniform draw of 2–7 cycles per training microbatch. Choose a fixed evaluation depth with `--cycles`. Both models backpropagate through all cycles.
 
 The first research milestone is a curve of **held-out quality against measured inference cost** with paired seeds. A flat or negative result still tells us whether the geometry is worth its cost.
 
@@ -196,7 +196,7 @@ Keep the update function independent of the field network. Give each integrator 
 
 ### Training the recurrent core
 
-The current random-depth control uses full gradients and no anchor injection. The following planned procedure adds both anchoring and truncated backpropagation.
+The current implementation uses full gradients. When enabled, the anchor is the normalized prelude output, reused at every shared block's MLP update. The following planned procedure adds truncated backpropagation.
 
 For each optimizer microbatch, draw $k$ uniformly from 0 through 5. Compute the prelude anchor once with gradients. Run $k$ shared cycles with gradients disabled, detach the resulting state, then run two differentiable cycles with the **original, live** anchor. Backpropagate through those cycles, the coda and the anchor path. Share all core weights and scalar rates across cycles. Keep the initial fixed-depth control at three cycles.
 

@@ -26,8 +26,15 @@ def config(request: pytest.FixtureRequest) -> Config:
     )
 
 
+@pytest.fixture(params=[0.0, 0.1], ids=["unanchored", "anchored"])
+def anchor_config(config: Config, request: pytest.FixtureRequest) -> Config:
+    return replace(config, model=replace(config.model, anchor_strength=request.param))
+
+
 @pytest.fixture(params=["fixed", "random"])
-def depth_config(config: Config, request: pytest.FixtureRequest) -> Config:
+def depth_config(anchor_config: Config, request: pytest.FixtureRequest) -> Config:
     if request.param == "fixed":
-        return config
-    return replace(config, training=replace(config.training, min_cycles=2, max_cycles=7))
+        return anchor_config
+    return replace(
+        anchor_config, training=replace(anchor_config.training, min_cycles=2, max_cycles=7)
+    )

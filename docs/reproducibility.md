@@ -11,6 +11,8 @@ The [CPU prototype](../README.md#run-the-prototype) is a memorization and causal
 
 ## Fixed and random depth
 
+To isolate anchoring, select [paired configurations](../configs/README.md) with the same normalization and depth policy. Only `model.anchor_strength` changes. Initialization, bytes and sampled depths remain paired. Earlier checkpoints default to zero strength. Resuming requires the same strength, including when the original checkpoint omitted the setting.
+
 Run `.venv/bin/pytest -m "not gpu"` in the locked CPU environment. With both depth policies, the suite checks that training from a saved optimizer boundary reproduces the same CPU losses, parameters, moments, schedule and RNG draws as uninterrupted execution. It uses one CPU thread and temporary files.
 
 For random training depth, [the sampler](../src/geoloop/loop.py) seeds a local NumPy generator with `[seed, 2, index]`. Streams 0 and 1 supply [training and validation bytes](../data/README.md). The global microbatch index is the saved cursor plus the offset within the current optimizer step. Matching seeds and indices pair depths across architectures without changing the data. Evaluation does not advance the cursor. Phase 0 checkpoints omit the bounds and resume at their original fixed depth.

@@ -1,11 +1,13 @@
-# Fixed and random training depth
+# Training depth and input anchoring
 
-| Training depth | Pre-RMSNorm | Post-RMSNorm |
-|---|---|---|
-| Phase 0, fixed at 3 | [Pre](phase0_copy_pre.toml) | [Post](phase0_copy_post.toml) |
-| Phase 1, uniform from 2 through 7 | [Pre](phase1_random_copy_pre.toml) | [Post](phase1_random_copy_post.toml) |
+| Training depth | Anchor strength | Pre-RMSNorm | Post-RMSNorm |
+|---|---|---|---|
+| Fixed at 3 | 0 | [Pre](phase0_copy_pre.toml) | [Post](phase0_copy_post.toml) |
+| Fixed at 3 | 0.1 | [Pre](phase1_fixed_anchor_copy_pre.toml) | [Post](phase1_fixed_anchor_copy_post.toml) |
+| Uniform from 2 through 7 | 0 | [Pre](phase1_random_copy_pre.toml) | [Post](phase1_random_copy_post.toml) |
+| Uniform from 2 through 7 | 0.1 | [Pre](phase1_random_anchor_copy_pre.toml) | [Post](phase1_random_anchor_copy_post.toml) |
 
-The four [pilot configurations](../README.md#first-training-configuration) vary only the normalization and training depth. They use full backpropagation. Device memory must accommodate the deepest sampled microbatch.
+The [pilot configurations](../README.md#first-training-configuration) vary only the normalization, training depth and anchor strength. They use full backpropagation. Device memory must accommodate the deepest sampled microbatch.
 
 ## Settings
 
@@ -14,6 +16,7 @@ Both TOML tables are required. Omitted fields use the defaults in [config.py](..
 | Table | Settings |
 |---|---|
 | `model` | `width` must divide evenly into `heads` with even head dimension. `hidden` sets the SwiGLU inner width. `context` counts bytes. `core_blocks` gives the number of distinct shared blocks and `cycles` the default number of passes. |
+| `model` anchor | `anchor_strength` is a finite, nonnegative multiplier on the [prelude direction](../src/geoloop/README.md#input-anchoring). Omitting it or setting it to zero disables anchoring. |
 | `training` depth | Omit both bounds for fixed `model.cycles`. Set `min_cycles` and `max_cycles` together to draw one integer uniformly per microbatch, including both endpoints. Both must be positive and the minimum cannot exceed the maximum. |
 | `training` | `seed` controls initialization and sampling. `delay` is the repeated prefix length in bytes. `batch_size` counts sequences per microbatch and `accumulation` counts microbatches per update. `steps` is the total number of optimizer updates. |
 | `training` optimizer | `learning_rate` is the peak AdamW rate. `weight_decay` applies to all parameters. `clip_norm` is the global gradient norm limit. |
@@ -29,7 +32,7 @@ From the repository root after [setup](../README.md#setup), these commands train
 .venv/bin/python -m geoloop.evaluate --checkpoint runs/pre/last.pt --batches 8
 ```
 
-To train with random depth, substitute a Phase 1 config and a fresh checkpoint path. Evaluation always uses a fixed depth. Append `--cycles 12` to the evaluation command to override `model.cycles` for that invocation, including for Phase 0 checkpoints.
+For a different depth or anchor setting, use the corresponding config above and a fresh checkpoint path. Evaluation preserves the saved anchor strength and uses a fixed depth. Append `--cycles 12` to the evaluation command to override `model.cycles` for that invocation, including for Phase 0 checkpoints.
 
 Training saves every 100 optimizer steps and at completion. Change the interval with `--save-every N`. Append `--resume` to the training command to continue from its last save with the same configuration, including depth bounds. The total budget stays fixed. A fresh run refuses an existing checkpoint.
 

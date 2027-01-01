@@ -24,6 +24,7 @@ class ModelConfig:
     context: int = 512
     core_blocks: int = 2
     cycles: int = 3
+    anchor_strength: float = 0.0
 
     def __post_init__(self) -> None:
         if self.norm not in ("pre", "post"):
@@ -38,6 +39,12 @@ class ModelConfig:
         )
         if self.width % (2 * self.heads):
             raise ValueError("width must be divisible by heads with an even RoPE head dimension")
+        if (
+            type(self.anchor_strength) not in (int, float)
+            or not math.isfinite(self.anchor_strength)
+            or self.anchor_strength < 0
+        ):
+            raise ValueError("anchor_strength must be finite and nonnegative")
 
 
 @dataclass(frozen=True)

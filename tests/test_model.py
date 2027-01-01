@@ -49,11 +49,16 @@ def test_block_gradcheck(config: Config) -> None:
     assert torch.autograd.gradcheck(block, (state, rotary_table(3, 4)), fast_mode=True)
 
 
+@pytest.mark.parametrize("strength", [0.0, 0.1])
 @settings(max_examples=8, deadline=None)
 @given(split=st.integers(1, 7), cycles=st.integers(1, 8), norm=st.sampled_from(["pre", "post"]))
-def test_future_bytes_cannot_change_prefix(split: int, cycles: int, norm: Norm) -> None:
+def test_future_bytes_cannot_change_prefix(
+    strength: float, split: int, cycles: int, norm: Norm
+) -> None:
     torch.manual_seed(42)
-    model = LoopedTransformer(ModelConfig(norm=norm, width=8, heads=2, hidden=12, context=8))
+    model = LoopedTransformer(
+        ModelConfig(norm=norm, width=8, heads=2, hidden=12, context=8, anchor_strength=strength)
+    )
     ids = torch.randint(256, (2, 8))
     changed = ids.clone()
     changed[:, split:] = (changed[:, split:] + 1) % 256
@@ -94,8 +99,10 @@ def test_block_equations(config: Config) -> None:
 
 
 @pytest.mark.parametrize("override", [None, 7])
-def test_tied_gradients_match_sum_over_untied_copies(config: Config, override: int | None) -> None:
-    cfg = config.model
+def test_tied_gradients_match_sum_over_untied_copies(
+    anchor_config: Config, override: int | None
+) -> None:
+    cfg = anchor_config.model
     cycles = cfg.cycles if override is None else override
     tied = LoopedTransformer(cfg).double()
     # One long cycle with independent copies is the reference computational graph.

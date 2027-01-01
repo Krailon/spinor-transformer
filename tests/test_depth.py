@@ -79,6 +79,7 @@ def test_phase0_checkpoint(config: Config, tmp_path: Path) -> None:
     path = tmp_path / "phase0.pt"
     trainer.save(path)
     state = torch.load(path, weights_only=True)
+    del state["config"]["model"]["anchor_strength"]
     del state["config"]["training"]["min_cycles"]
     del state["config"]["training"]["max_cycles"]
     torch.save(state, path)
@@ -89,3 +90,6 @@ def test_phase0_checkpoint(config: Config, tmp_path: Path) -> None:
     random_config = replace(config, training=replace(config.training, min_cycles=2, max_cycles=7))
     with pytest.raises(ValueError, match="configuration"):
         Trainer(random_config).resume(path)
+    anchored = replace(config, model=replace(config.model, anchor_strength=0.1))
+    with pytest.raises(ValueError, match="configuration"):
+        Trainer(anchored).resume(path)

@@ -13,7 +13,18 @@ Each block computes bias-free QKV projections, applies adjacent-pair RoPE at bas
 - **Pre-RMSNorm** evaluates each field on a learned RMS-normalized input and adds it to the unnormalized residual stream. A final RMSNorm precedes readout.
 - **Post-RMSNorm** starts with unit-length embeddings. For a state `s` and width `D`, the field sees `sqrt(D) * s`. The update is `normalize(s + 0.5 * field / sqrt(D))`. Both substeps restore unit length without an affine gain. Readout sees `sqrt(D) * s`.
 
-Call `model(ids, cycles=R)` to select any positive number of cycles for this forward pass. Omitting the override uses `model.config.cycles`. The trainer selects the depth with [training_cycles](loop.py) before each microbatch. Both baselines retain full gradients with no dropout, anchor injection or KV cache.
+Call `model(ids, cycles=R)` to select any positive number of cycles for this forward pass. Omitting the override uses `model.config.cycles`. The trainer selects the depth with [training_cycles](loop.py) before each microbatch. Both baselines retain full gradients with no dropout or KV cache.
+
+### Input anchoring
+
+With positive `model.anchor_strength` (λ), the model computes a unit direction `a` for each token by normalizing the prelude output along the feature dimension. It forms `λ * sqrt(D) * a` once per forward pass and adds that same tensor to the MLP output in every shared block on every cycle. Gradients from all these uses flow back to the prelude. Attention, prelude and coda receive no direct injection.
+
+For attention-updated state `s` and MLP output `f`, the two updates are
+
+- Pre-RMSNorm uses `s + f + λ * sqrt(D) * a`.
+- Post-RMSNorm uses `normalize(s + 0.5 * (f / sqrt(D) + λ * a))`.
+
+At the default strength of zero, the model skips anchor computation and addition. Anchoring adds no parameters.
 
 ## Training and validation
 
