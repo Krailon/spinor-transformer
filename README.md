@@ -4,9 +4,9 @@
 
 This project builds a causal, weight-tied Transformer from scratch in PyTorch. Its main experiment replaces normalized residual addition with a bounded Möbius update. A second experiment adds rotations. Both use ordinary real tensors. The goal is to identify which change, if any, improves held-out prediction, reasoning or inference cost.
 
-**Status • Phase 0 baselines and correctness tests**
+**Status • Phase 1, step 1 • Random training depth**
 
-The [Phase 0 package](src/geoloop/README.md) implements two fixed-depth baselines, synthetic byte training and checkpoint evaluation. The standalone CPU example also illustrates the proposed geometric updates. No language-model or reasoning results have been reproduced here.
+The [model package](src/geoloop/README.md) implements two baselines with fixed or random training depth, synthetic byte training and checkpoint evaluation. The standalone CPU example also illustrates the proposed geometric updates. No language-model or reasoning results have been reproduced here.
 
 [Setup](#setup) · [Run the prototype](#run-the-prototype) · [Model](#model) · [Mathematics](#mathematics) · [Software stack](#software-stack) · [Experiments](#experiments) · [Evidence](#evidence) · [Reading list](#reading-list)
 
@@ -27,7 +27,7 @@ For NVIDIA GPUs use `uv sync --locked --extra cu132` instead. Choose one backend
 
 After CPU setup, run the [correctness suite](tests/README.md) with `.venv/bin/pytest -m "not gpu"`. It uses tiny synthetic inputs and temporary checkpoints. No corpus is required.
 
-Phase 0 implements a conventional Pre-RMSNorm Transformer and a unit-sphere Post-RMSNorm control. Both use the same fixed-depth architecture and full backpropagation. See [configuration and commands](configs/README.md). The anchor in the diagram below, random depth and geometric updates belong to later [research phases](docs/roadmap.md).
+The Pre-RMSNorm Transformer and unit-sphere Post-RMSNorm control support three fixed cycles (Phase 0) or a uniform draw of 2–7 cycles per training microbatch (Phase 1). Both backpropagate through all cycles. Use [the paired configurations](configs/README.md) and choose a fixed evaluation depth with `--cycles`. Anchor injection and truncated gradients remain [future work](docs/roadmap.md).
 
 The first research milestone is a curve of **held-out quality against measured inference cost** with paired seeds. A flat or negative result still tells us whether the geometry is worth its cost.
 
@@ -183,7 +183,7 @@ See the conventions for [source](src/geoloop/README.md), [configs](configs/READM
 | `src/geoloop/model.py` | Embedding, prelude, shared core, coda and output |
 | `src/geoloop/geometry.py` (planned) | Tangent projection, bounded boost, rotation, optional ball operations |
 | `src/geoloop/attention.py` | QKV, RoPE, mask tests, later grouped queries |
-| `src/geoloop/loop.py` (planned) | Depth sampling, detachment, anchor and halting |
+| `src/geoloop/loop.py` | Deterministic training depth selection |
 | `src/geoloop/data.py` | Deterministic delayed-copy byte sequences |
 | `src/geoloop/config.py`, `checkpoint.py` | Validated settings and resumable training state |
 | `src/geoloop/train.py`, `evaluate.py` | Training, resume and fixed-depth validation |
@@ -195,6 +195,8 @@ Keep the update function independent of the field network. Give each integrator 
 ## Experiments
 
 ### Training the recurrent core
+
+The current random-depth control uses full gradients and no anchor injection. The following planned procedure adds both anchoring and truncated backpropagation.
 
 For each optimizer microbatch, draw $k$ uniformly from 0 through 5. Compute the prelude anchor once with gradients. Run $k$ shared cycles with gradients disabled, detach the resulting state, then run two differentiable cycles with the **original, live** anchor. Backpropagate through those cycles, the coda and the anchor path. Share all core weights and scalar rates across cycles. Keep the initial fixed-depth control at three cycles.
 

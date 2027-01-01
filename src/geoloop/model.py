@@ -1,4 +1,4 @@
-"""Fixed-depth, weight-tied next-byte prediction."""
+"""Weight-tied next-byte prediction."""
 
 import math
 
@@ -63,8 +63,12 @@ class LoopedTransformer(nn.Module):
         table = rotary_table(config.context, config.width // config.heads)
         self.register_buffer("positions", table, persistent=False)
 
-    def forward(self, ids: Tensor) -> Tensor:
-        """Map integer byte IDs [B, L] to next-byte logits [B, L, 256]."""
+    def forward(self, ids: Tensor, *, cycles: int | None = None) -> Tensor:
+        """Map byte IDs [B, L] to logits [B, L, 256] at the requested core depth."""
+        if cycles is None:
+            cycles = self.config.cycles
+        if type(cycles) is not int or cycles <= 0:
+            raise ValueError("cycles must be a positive integer")
         if ids.ndim != 2 or not 1 <= ids.size(1) <= self.config.context:
             raise ValueError("expected [batch, length] with length in [1, context]")
         state = self.embedding(ids)
@@ -72,7 +76,7 @@ class LoopedTransformer(nn.Module):
         if self.config.norm == "post":
             state = F.normalize(state, dim=-1)
         state = self.prelude(state, positions)
-        for _ in range(self.config.cycles):
+        for _ in range(cycles):
             for block in self.core:
                 state = block(state, positions)
         state = self.coda(state, positions)

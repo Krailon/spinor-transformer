@@ -1,4 +1,4 @@
-"""Validated Phase 0 model and optimizer settings. Lengths are in bytes."""
+"""Validated model and training settings. Lengths are in bytes."""
 
 import math
 import tomllib
@@ -50,6 +50,8 @@ class TrainConfig:
     weight_decay: float = 0.01
     clip_norm: float = 1.0
     delay: int = 8
+    min_cycles: int | None = None
+    max_cycles: int | None = None
 
     def __post_init__(self) -> None:
         _positive_ints(
@@ -60,6 +62,12 @@ class TrainConfig:
         )
         if type(self.seed) is not int or not 0 <= self.seed < 2**32:
             raise ValueError("seed must be an unsigned 32-bit integer")
+        if self.min_cycles is not None or self.max_cycles is not None:
+            if self.min_cycles is None or self.max_cycles is None:
+                raise ValueError("min_cycles and max_cycles must be specified together")
+            _positive_ints(min_cycles=self.min_cycles, max_cycles=self.max_cycles)
+            if self.min_cycles > self.max_cycles:
+                raise ValueError("min_cycles must not exceed max_cycles")
         for key, value in (
             ("learning_rate", self.learning_rate),
             ("weight_decay", self.weight_decay),

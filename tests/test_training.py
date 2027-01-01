@@ -70,7 +70,8 @@ def test_validation_accounting(config: Config) -> None:
         evaluate.evaluate(trainer.model, config, 0)
 
 
-def test_exact_resume(config: Config, tmp_path: Path) -> None:
+def test_exact_resume(depth_config: Config, tmp_path: Path) -> None:
+    config = depth_config
     original = Trainer(config)
     path = tmp_path / "run" / "checkpoint.pt"
     original.train_step()
@@ -126,14 +127,16 @@ def test_cli(
     assert failure.value.code == 2
     monkeypatch.setattr("sys.argv", [*args, "--resume"])
     train.main()
-    monkeypatch.setattr("sys.argv", ["evaluate", "--checkpoint", str(checkpoint)])
+    monkeypatch.setattr("sys.argv", ["evaluate", "--checkpoint", str(checkpoint), "--cycles", "12"])
     evaluate.main()
     output = capsys.readouterr().out
     assert output.count("step=1") == 1 and "targets=16 bits_per_byte=" in output
+    assert "cycles=12" in output
 
 
 @pytest.mark.gpu
-def test_cuda_step_and_resume(config: Config, tmp_path: Path) -> None:
+def test_cuda_step_and_resume(depth_config: Config, tmp_path: Path) -> None:
+    config = depth_config
     if not torch.cuda.is_available():
         pytest.skip("CUDA unavailable")
     trainer = Trainer(config, "cuda")
@@ -149,4 +152,4 @@ def test_cuda_step_and_resume(config: Config, tmp_path: Path) -> None:
     restored.resume(path)
     assert torch.equal(rng, torch.rand(3, device="cuda"))
     assert math.isfinite(restored.train_step())
-    assert math.isfinite(evaluate.evaluate(restored.model, config, 1).bits_per_byte)
+    assert math.isfinite(evaluate.evaluate(restored.model, config, 1, cycles=8).bits_per_byte)

@@ -1,6 +1,6 @@
 # Test conventions
 
-The Phase 0 suite covers configuration, delayed-copy sampling, attention and gradient parity, masking, both normalization conventions, shared gradients, fixed-batch learning, accumulation, validation and checkpoint replay. The [README checklist](../README.md#required-checks-before-scaling) also includes later phases.
+The suite covers configuration, delayed-copy sampling, attention and gradient parity, masking, both normalization conventions, shared gradients, fixed-batch learning, accumulation, validation and checkpoint replay. [Depth tests](test_depth.py) verify paired sampling, per-microbatch block calls, explicit evaluation depth and Phase 0 compatibility. The [README checklist](../README.md#required-checks-before-scaling) also includes later phases.
 
 - Keep fast deterministic tests on CPU. Mark cases requiring a CUDA device with `gpu` and expensive cases with `slow`. Make GPU-specific setup safe to collect in a CPU-only environment.
 - Use pytest for explicit examples and regressions. Use Hypothesis for randomized invariants, with bounded shapes and explicit degenerate cases. CI selects the built-in `ci` profile. Preserve failing examples as regression cases and record any replay seed and Hypothesis version.

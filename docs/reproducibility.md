@@ -9,9 +9,11 @@ The [CPU prototype](../README.md#run-the-prototype) is a memorization and causal
 3. Use seed 7, one CPU thread, three loops and 80 optimizer steps. Record the initial and final cross-entropy in nats per symbol and the largest absolute deviation of the final state norms from one.
 4. The loss should decrease and maximum norm error should be below `1e-4`. The suffix perturbation must leave the logits at the first eight positions unchanged within `atol=rtol=1e-5`. The rounded observations in the README provide context. Small floating-point differences are expected.
 
-## Phase 0 correctness
+## Fixed and random depth
 
-Run `.venv/bin/pytest -m "not gpu"` in the locked CPU environment. Both baselines use synthetic [delayed-copy bytes](../data/README.md) with fixed depth. The suite checks that training from a saved optimizer boundary reproduces the same CPU losses, parameters, moments, schedule and RNG draws as uninterrupted execution. It uses one CPU thread and temporary files. No pilot training or research report is required.
+Run `.venv/bin/pytest -m "not gpu"` in the locked CPU environment. With both depth policies, the suite checks that training from a saved optimizer boundary reproduces the same CPU losses, parameters, moments, schedule and RNG draws as uninterrupted execution. It uses one CPU thread and temporary files.
+
+For random training depth, [the sampler](../src/geoloop/loop.py) seeds a local NumPy generator with `[seed, 2, index]`. Streams 0 and 1 supply [training and validation bytes](../data/README.md). The global microbatch index is the saved cursor plus the offset within the current optimizer step. Matching seeds and indices pair depths across architectures without changing the data. Evaluation does not advance the cursor. Phase 0 checkpoints omit the bounds and resume at their original fixed depth.
 
 For replay, retain the original code revision and lockfile with the [configuration](../configs/README.md). The checkpoint contains the resolved configuration and cursor. Synthetic data is regenerated directly from the seed, split and microbatch index. CUDA tests check device execution and restoration of GPU RNG state. Exact replay across different devices, drivers or backends is not guaranteed.
 

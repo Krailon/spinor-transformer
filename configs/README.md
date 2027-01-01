@@ -1,6 +1,11 @@
-# Phase 0 settings
+# Fixed and random training depth
 
-[Pre-RMSNorm](phase0_copy_pre.toml) and [Post-RMSNorm](phase0_copy_post.toml) differ only in `model.norm`. The files describe the [pilot size](../README.md#first-training-configuration). The [correctness tests](../tests/README.md) use much smaller models. Loading a configuration does not start training.
+| Training depth | Pre-RMSNorm | Post-RMSNorm |
+|---|---|---|
+| Phase 0, fixed at 3 | [Pre](phase0_copy_pre.toml) | [Post](phase0_copy_post.toml) |
+| Phase 1, uniform from 2 through 7 | [Pre](phase1_random_copy_pre.toml) | [Post](phase1_random_copy_post.toml) |
+
+The four [pilot configurations](../README.md#first-training-configuration) vary only the normalization and training depth. They use full backpropagation. Device memory must accommodate the deepest sampled microbatch.
 
 ## Settings
 
@@ -8,7 +13,8 @@ Both TOML tables are required. Omitted fields use the defaults in [config.py](..
 
 | Table | Settings |
 |---|---|
-| `model` | `width` must divide evenly into `heads` with even head dimension. `hidden` sets the SwiGLU inner width. `context` counts bytes. `core_blocks` gives the number of distinct shared blocks and `cycles` the fixed number of passes. |
+| `model` | `width` must divide evenly into `heads` with even head dimension. `hidden` sets the SwiGLU inner width. `context` counts bytes. `core_blocks` gives the number of distinct shared blocks and `cycles` the default number of passes. |
+| `training` depth | Omit both bounds for fixed `model.cycles`. Set `min_cycles` and `max_cycles` together to draw one integer uniformly per microbatch, including both endpoints. Both must be positive and the minimum cannot exceed the maximum. |
 | `training` | `seed` controls initialization and sampling. `delay` is the repeated prefix length in bytes. `batch_size` counts sequences per microbatch and `accumulation` counts microbatches per update. `steps` is the total number of optimizer updates. |
 | `training` optimizer | `learning_rate` is the peak AdamW rate. `weight_decay` applies to all parameters. `clip_norm` is the global gradient norm limit. |
 
@@ -23,6 +29,8 @@ From the repository root after [setup](../README.md#setup), these commands train
 .venv/bin/python -m geoloop.evaluate --checkpoint runs/pre/last.pt --batches 8
 ```
 
-Training saves every 100 optimizer steps and at completion. Change the interval with `--save-every N`. Append `--resume` to the training command to continue an interrupted run from its last save. The total budget stays fixed. A fresh run refuses an existing checkpoint.
+To train with random depth, substitute a Phase 1 config and a fresh checkpoint path. Evaluation always uses a fixed depth. Append `--cycles 12` to the evaluation command to override `model.cycles` for that invocation, including for Phase 0 checkpoints.
+
+Training saves every 100 optimizer steps and at completion. Change the interval with `--save-every N`. Append `--resume` to the training command to continue from its last save with the same configuration, including depth bounds. The total budget stays fixed. A fresh run refuses an existing checkpoint.
 
 For NVIDIA, use the [CUDA environment](../docs/hardware.md) and append `--device cuda` to both commands. CPU is the default. Hardware selection stays outside the experiment configuration.

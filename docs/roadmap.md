@@ -1,6 +1,6 @@
 # Research roadmap
 
-**Current stage — Phase 0.** The [baselines](../src/geoloop/README.md) have automated correctness checks. The first research deliverable remains a paired curve of held-out quality against measured inference cost.
+**Current stage — Phase 1, step 1.** The [baselines](../src/geoloop/README.md) support fixed and random training depth with full gradients. Anchor injection and truncated gradients are pending. The first research deliverable remains a paired curve of held-out quality against measured inference cost.
 
 The [research design](../README.md#experiments) defines the comparisons. Each phase should first satisfy the applicable [checks before scaling](../README.md#required-checks-before-scaling). Record negative and inconclusive findings, including when they end a line of investigation.
 

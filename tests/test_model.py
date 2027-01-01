@@ -50,24 +50,27 @@ def test_block_gradcheck(config: Config) -> None:
 
 
 @settings(max_examples=8, deadline=None)
-@given(split=st.integers(1, 7), cycles=st.integers(1, 4), norm=st.sampled_from(["pre", "post"]))
+@given(split=st.integers(1, 7), cycles=st.integers(1, 8), norm=st.sampled_from(["pre", "post"]))
 def test_future_bytes_cannot_change_prefix(split: int, cycles: int, norm: Norm) -> None:
     torch.manual_seed(42)
-    model = LoopedTransformer(
-        ModelConfig(norm=norm, width=8, heads=2, hidden=12, cycles=cycles, context=8)
-    )
+    model = LoopedTransformer(ModelConfig(norm=norm, width=8, heads=2, hidden=12, context=8))
     ids = torch.randint(256, (2, 8))
     changed = ids.clone()
     changed[:, split:] = (changed[:, split:] + 1) % 256
-    logits = model(ids)
+    logits = model(ids, cycles=cycles)
     assert logits.shape == (2, 8, 256) and logits.device == ids.device
-    torch.testing.assert_close(logits[:, :split], model(changed)[:, :split])
-    torch.testing.assert_close(logits[:, :split], model(ids[:, :split]), atol=1e-5, rtol=1e-5)
+    torch.testing.assert_close(logits[:, :split], model(changed, cycles=cycles)[:, :split])
+    torch.testing.assert_close(
+        logits[:, :split], model(ids[:, :split], cycles=cycles), atol=1e-5, rtol=1e-5
+    )
 
 
 def test_input_limits(config: Config) -> None:
     model = LoopedTransformer(config.model)
     assert model(torch.tensor([[255]])).shape == (1, 1, 256)
+    for cycles in (False, 0, -1, 2.5):
+        with pytest.raises(ValueError, match="cycles"):
+            model(torch.tensor([[255]]), cycles=cycles)
     for shape in [(2,), (1, 0), (1, config.model.context + 1)]:
         with pytest.raises(ValueError, match="length"):
             model(torch.zeros(shape, dtype=torch.long))
@@ -90,13 +93,15 @@ def test_block_equations(config: Config) -> None:
     torch.testing.assert_close(block(x, positions), expected)
 
 
-def test_tied_gradients_match_sum_over_untied_copies(config: Config) -> None:
+@pytest.mark.parametrize("override", [None, 7])
+def test_tied_gradients_match_sum_over_untied_copies(config: Config, override: int | None) -> None:
     cfg = config.model
+    cycles = cfg.cycles if override is None else override
     tied = LoopedTransformer(cfg).double()
     # One long cycle with independent copies is the reference computational graph.
     untied = deepcopy(tied)
-    untied.config = replace(cfg, cycles=1, core_blocks=cfg.core_blocks * cfg.cycles)
-    untied.core = nn.ModuleList(deepcopy(b) for _ in range(cfg.cycles) for b in tied.core)
+    untied.config = replace(cfg, cycles=1, core_blocks=cfg.core_blocks * cycles)
+    untied.core = nn.ModuleList(deepcopy(b) for _ in range(cycles) for b in tied.core)
     calls: list[nn.Module] = []
 
     def record(block: nn.Module, inputs: tuple[Tensor, ...], output: Tensor) -> None:
@@ -111,9 +116,9 @@ def test_tied_gradients_match_sum_over_untied_copies(config: Config) -> None:
     for block in distinct:
         block.register_forward_hook(record)
     ids = torch.randint(256, (2, cfg.context))
-    actual = tied(ids)
+    actual = tied(ids, cycles=override)
     reference = untied(ids)
-    assert calls == [tied.prelude, *(list(tied.core) * cfg.cycles), tied.coda]
+    assert calls == [tied.prelude, *(list(tied.core) * cycles), tied.coda]
     torch.testing.assert_close(actual, reference)
     torch.autograd.backward(actual.square().mean())
     torch.autograd.backward(reference.square().mean())

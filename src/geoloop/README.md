@@ -1,4 +1,4 @@
-# Phase 0 baselines
+# Weight-tied baselines
 
 After [setup](../../README.md#setup), uv installs `geoloop` from this directory. Both baselines predict the next byte at each position. The [standalone example](../../examples/tiny_loop.py) remains independent.
 
@@ -13,7 +13,7 @@ Each block computes bias-free QKV projections, applies adjacent-pair RoPE at bas
 - **Pre-RMSNorm** evaluates each field on a learned RMS-normalized input and adds it to the unnormalized residual stream. A final RMSNorm precedes readout.
 - **Post-RMSNorm** starts with unit-length embeddings. For a state `s` and width `D`, the field sees `sqrt(D) * s`. The update is `normalize(s + 0.5 * field / sqrt(D))`. Both substeps restore unit length without an affine gain. Readout sees `sqrt(D) * s`.
 
-Both use fixed depth, no dropout, no anchor injection and no KV cache. Truncated gradients and variable depth are [Phase 1 work](../../docs/roadmap.md).
+Call `model(ids, cycles=R)` to select any positive number of cycles for this forward pass. Omitting the override uses `model.config.cycles`. The trainer selects the depth with [training_cycles](loop.py) before each microbatch. Both baselines retain full gradients with no dropout, anchor injection or KV cache.
 
 ## Training and validation
 
@@ -21,4 +21,4 @@ Both use fixed depth, no dropout, no anchor injection and no KV cache. Truncated
 
 `Trainer.save(path)` replaces the checkpoint atomically at an optimizer boundary. `Trainer.resume(path)` requires matching resolved settings and restores the model, AdamW moments, schedule, completed step count, next microbatch cursor and RNG state. Checkpoints include the Git revision when available. There is no mixed-precision scaler or external dataset in Phase 0. See [reproduction details](../../docs/reproducibility.md).
 
-`geoloop.evaluate.evaluate(model, config, batches)` scores a fixed validation prefix without gradients and restores the model's training mode. It returns total negative log likelihood in nats, scored target count and bits per byte. Every shifted target counts, including the initial unpredictable bytes.
+`geoloop.evaluate.evaluate(model, config, batches, cycles=None)` scores a fixed validation prefix without gradients and restores the model's training mode. The optional keyword `cycles` overrides the depth for every validation batch. It returns total negative log likelihood in nats, scored target count and bits per byte. Every shifted target counts, including the initial unpredictable bytes.

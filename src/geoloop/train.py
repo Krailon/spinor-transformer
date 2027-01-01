@@ -1,4 +1,4 @@
-"""Fixed-depth FP32 training on deterministic delayed-copy bytes."""
+"""Fixed or random-depth FP32 training on deterministic delayed-copy bytes."""
 
 import argparse
 import math
@@ -16,6 +16,7 @@ from torch.optim.lr_scheduler import LambdaLR
 from .checkpoint import load_checkpoint, restore_rng, rng_state, save_checkpoint
 from .config import Config
 from .data import copy_batch
+from .loop import training_cycles
 from .model import LoopedTransformer
 
 
@@ -64,8 +65,9 @@ class Trainer:
         self.optimizer.zero_grad(set_to_none=True)
         total = torch.zeros((), device=self.device)
         for offset in range(settings.accumulation):
-            inputs, targets = copy_batch(self.config, "train", self.cursor + offset, self.device)
-            logits = self.model(inputs)
+            index = self.cursor + offset
+            inputs, targets = copy_batch(self.config, "train", index, self.device)
+            logits = self.model(inputs, cycles=training_cycles(self.config, index))
             loss = F.cross_entropy(logits.flatten(0, 1), targets.reshape(-1))
             scaled = loss / settings.accumulation
             torch.autograd.backward(scaled)
@@ -94,7 +96,8 @@ class Trainer:
 
     def resume(self, path: Path) -> None:
         state = load_checkpoint(path)
-        if state["config"] != asdict(self.config):
+        # Phase 0 checkpoints omit the optional training depth bounds.
+        if Config.from_dict(state["config"]) != self.config:
             raise ValueError("checkpoint configuration differs from the requested run")
         step = state["step"]
         if (
