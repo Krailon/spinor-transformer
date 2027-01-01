@@ -33,7 +33,7 @@ From the repository root after [setup](../README.md#setup), these commands train
 .venv/bin/python -m geoloop.evaluate --checkpoint runs/pre/last.pt --batches 8
 ```
 
-For a different depth or anchor setting, use the corresponding config above and a fresh checkpoint path. Evaluation preserves the saved anchor strength and uses a fixed depth. Append `--cycles 12` to the evaluation command to override `model.cycles` for that invocation, including for Phase 0 checkpoints.
+For a different depth or anchor setting, use the corresponding config above and a fresh checkpoint path. Evaluation preserves the saved anchor strength. Append `--cycles 12` to override `model.cycles` for one evaluation, or use [`--sweep`](../docs/reproducibility.md#depth-evaluation) to compare multiple fixed depths on the same validation prefix. Both work with Phase 0 checkpoints.
 
 Training saves every 100 optimizer steps and at completion. Change the interval with `--save-every N`. Append `--resume` to the training command to continue from its last save with the same configuration, including depth bounds. The total budget stays fixed. A fresh run refuses an existing checkpoint.
 

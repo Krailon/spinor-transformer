@@ -21,6 +21,33 @@ For random training depth, [the sampler](../src/geoloop/loop.py) seeds a local N
 
 For replay, retain the original code revision and lockfile with the [configuration](../configs/README.md). The checkpoint contains the resolved configuration and cursor. Synthetic data is regenerated directly from the seed, split and microbatch index. CUDA tests check device execution and restoration of GPU RNG state. Exact replay across different devices, drivers or backends is not guaranteed.
 
+## Depth evaluation
+
+Run from the repository root with an existing delayed-copy checkpoint. The first command uses the standard depths of 1, 2, 3, 4, 6, 8, 12 and 16 cycles. The second selects three depths and saves one JSON object per depth in a new file.
+
+```bash
+.venv/bin/python -m geoloop.evaluate --checkpoint runs/pre/last.pt --sweep
+.venv/bin/python -m geoloop.evaluate --checkpoint runs/pre/last.pt --sweep 3 6 12 \
+  --warmup 2 --batches 20 --jsonl runs/pre/depths.jsonl
+```
+
+Use `--device cuda` in the [GPU environment](hardware.md) for CUDA measurements. Custom depths must be distinct positive integers. They run in the requested order. For single-depth scoring without timing, use `--cycles N` instead of `--sweep`. Single-depth scoring still defaults to one validation batch at the checkpoint's configured depth.
+
+Each depth starts with two unscored forwards on validation batch zero by default. The evaluator then regenerates the same 20 validation batches at every depth, beginning at index zero. Each batch gets an independent full forward in inference mode. The training depth sampler and gradient window are inactive. Use `--warmup 0` only when cold-start effects are acceptable.
+
+| Field | Definition |
+|---|---|
+| `bits_per_byte` | Total negative log likelihood in nats divided by scored targets and ln 2. All shifted bytes count. |
+| `accuracy` | Fraction of targets whose byte matches the highest logit, including the initial unpredictable bytes. |
+| `block_evaluations` | Scored batches × (2 + core blocks × cycles). Each block call processes the full batch. |
+| `bytes_per_second` | Scored target bytes divided by total measured forward seconds. |
+| `p50_ms`, `p95_ms` | Median and linearly interpolated 95th percentile of full-batch latency, in milliseconds. |
+| `peak_cuda_bytes` | Maximum PyTorch memory allocated on the device during any scored forward, including resident model and inputs. CPU records use JSON null. |
+
+The wall clock covers embedding through logits, excluding batch construction, device transfer, warmup and metric computation. CUDA synchronizes before and after each timed forward and resets peak memory statistics before timing. Use an isolated process for memory measurements. This measures teacher-forced full-sequence inference. Autoregressive decoding requires a separate benchmark.
+
+JSON Lines also includes raw counts and totals, checkpoint path and step, resolved configuration, checkpoint and evaluation revisions when available, device, PyTorch build, precision, thread count and sampling settings. Use the same validation seed, shapes, batch count, device and warmup protocol for paired comparisons. Increase the sample count before drawing conclusions about tail latency.
+
 ## Run record for future experiments
 
 Keep local files under `runs/<run_id>/`. Use a unique identifier such as a UTC timestamp, comparison name and seed. The following is a reporting convention for future work. No automatic logging exists yet.

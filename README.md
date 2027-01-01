@@ -4,7 +4,7 @@
 
 This project builds a causal, weight-tied Transformer from scratch in PyTorch. Its main experiment replaces normalized residual addition with a bounded Möbius update. A second experiment adds rotations. Both use ordinary real tensors. The goal is to identify which change, if any, improves held-out prediction, reasoning or inference cost.
 
-**Status • Phase 1, step 3 • Truncated backpropagation**
+**Status • Phase 1, step 4 • Depth evaluation**
 
 The [model package](src/geoloop/README.md) implements two baselines with fixed or random training depth, synthetic byte training and checkpoint evaluation. The standalone CPU example also illustrates the proposed geometric updates. No language-model or reasoning results have been reproduced here.
 
@@ -28,6 +28,12 @@ For NVIDIA GPUs use `uv sync --locked --extra cu132` instead. Choose one backend
 After CPU setup, run the [correctness suite](tests/README.md) with `.venv/bin/pytest -m "not gpu"`. It uses tiny synthetic inputs and temporary checkpoints. No corpus is required.
 
 Both the Pre-RMSNorm Transformer and the unit-sphere Post-RMSNorm control support fixed or random depth with optional input anchoring. The [paired configurations](configs/README.md) compare three fixed cycles with a uniform draw of 2–7 cycles per training microbatch. Each has full-gradient and two-cycle backpropagation variants. Choose a fixed evaluation depth with `--cycles`.
+
+Use [depth evaluation](docs/reproducibility.md#depth-evaluation) to score one checkpoint on the same delayed-copy validation bytes at 1, 2, 3, 4, 6, 8, 12 and 16 cycles. For an existing checkpoint, run
+
+```bash
+.venv/bin/python -m geoloop.evaluate --checkpoint runs/pre/last.pt --sweep
+```
 
 The first research milestone is a curve of **held-out quality against measured inference cost** with paired seeds. A flat or negative result still tells us whether the geometry is worth its cost.
 
@@ -186,7 +192,7 @@ See the conventions for [source](src/geoloop/README.md), [configs](configs/READM
 | `src/geoloop/loop.py` | Deterministic training depth selection |
 | `src/geoloop/data.py` | Deterministic delayed-copy byte sequences |
 | `src/geoloop/config.py`, `checkpoint.py` | Validated settings and resumable training state |
-| `src/geoloop/train.py`, `evaluate.py` | Training, resume and fixed-depth validation |
+| `src/geoloop/train.py`, `evaluate.py` | Training, resume, single-depth validation and depth sweeps |
 | `configs/`, `tests/`, `reports/` | Experiment definitions, CPU tests and frozen result tables |
 | `runs/<run_id>/` | Local logs, profiles and checkpoints. Exclude from Git |
 

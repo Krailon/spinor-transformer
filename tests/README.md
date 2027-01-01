@@ -4,6 +4,8 @@ The suite covers configuration, delayed-copy sampling, attention and gradient pa
 
 [Anchor tests](test_anchor.py) verify the MLP update equations, reuse of one anchor per forward pass and the separate gradient path into the prelude. [Truncation tests](test_truncation.py) compare logits and gradients with a reference that cuts the recurrent state at the same cycle boundary. Checkpoint replay and CUDA smoke tests cover full and truncated gradients with both anchor settings at fixed and random depths.
 
+[Evaluation tests](test_evaluate.py) check identical validation inputs across depths, single-depth parity, model state restoration, JSON Lines output and CUDA execution. A controlled clock checks throughput and latency calculations without assuming any particular hardware speed.
+
 - Keep fast deterministic tests on CPU. Mark cases requiring a CUDA device with `gpu` and expensive cases with `slow`. Make GPU-specific setup safe to collect in a CPU-only environment.
 - Use pytest for explicit examples and regressions. Use Hypothesis for randomized invariants, with bounded shapes and explicit degenerate cases. CI selects the built-in `ci` profile. Preserve failing examples as regression cases and record any replay seed and Hypothesis version.
 - Compare geometric identities and gradients against FP64 references. State absolute and relative tolerances with a reason. Test suffix perturbations, parameter reuse and checkpoint resumption before interpreting training results.
