@@ -1,6 +1,6 @@
 # Research roadmap
 
-**Current stage — Phase 2, step 2.** The spherical Transformer applies the selected [sphere update](../src/geoloop/README.md#sphere-updates) after attention and the MLP in each shared block. The [matched configurations](../configs/README.md#shared-core-geometry) isolate the update rule while preserving the prelude, coda, field scaling and anchoring. Paired quality and inference cost measurements remain pending.
+**Current stage — Phase 2, step 3.** The [matched configurations](../configs/README.md#shared-core-geometry) isolate the shared core update while preserving the prelude, coda, field scaling and anchoring. Optional [geometry diagnostics](reproducibility.md#geometry-diagnostics) record each cycle during training or untimed validation replay. Paired quality and inference cost measurements remain pending.
 
 The [research design](../README.md#experiments) defines the comparisons. Each phase should first satisfy the applicable [checks before scaling](../README.md#required-checks-before-scaling). Record negative and inconclusive findings, including when they end a line of investigation.
 

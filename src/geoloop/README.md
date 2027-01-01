@@ -46,6 +46,12 @@ With `model.norm = "post"`, [each shared block](model.py) applies `model.core_up
 
 The two bounded updates use the [prototype](../../examples/tiny_loop.py) parameterization $q=u/2$, $p=q/\sqrt{1+\|q\|^2/0.4^2}$. They share the same first-order tangential displacement as normalized addition. For a unit state, the boost denominator is at least 0.36. Passing the negated original displacement reverses a boost in exact arithmetic. Recomputing the field after the step can change that displacement.
 
+## Geometry diagnostics
+
+Pass a fresh [`CycleTrace`](diagnostics.py) as `model(ids, trace=trace)` to collect one row per shared core cycle. Read `trace.rows` after backward to include the per-cycle gradient norms. The trace keeps detached scalar measurements and releases its direction history before the coda. It adds no model parameters or checkpoint state.
+
+`Trainer.train_step(diagnostics=log)` accepts a `DiagnosticLog` opened with `diagnostic_log`. The CLI exposes this through `--diagnostics-jsonl PATH` for both training and evaluation. See the [field definitions and replay protocol](../../docs/reproducibility.md#geometry-diagnostics).
+
 ## Training and validation
 
 `geoloop.config.Config.load(path)` reads the [TOML settings](../../configs/README.md). `geoloop.train.Trainer(config, device)` seeds Python, NumPy and PyTorch and constructs a fresh FP32 model and optimizer. `train_step()` averages microbatch gradients, clips their global norm, performs one AdamW update and advances the learning rate once. The return value is the mean loss in nats per target byte.

@@ -27,6 +27,37 @@ Use the [Phase 2 comparison table](../configs/README.md#shared-core-geometry) to
 
 Checkpoints and sweep JSON Lines record `config.model.core_update`. An absent setting resolves to `"normalized"`, preserving plain addition for Pre-RMSNorm and normalized addition for Post-RMSNorm. Changing the rule requires a fresh run. A model state dictionary alone cannot identify the rule because all three spherical variants have identical parameter layouts.
 
+## Geometry diagnostics
+
+Append `--diagnostics-jsonl PATH` to training, single-depth evaluation or a depth sweep. Collection is off by default. Use a new file each time, including when resuming training. Keep the checkpoint, diagnostics and timed sweep outputs at distinct paths.
+
+```bash
+.venv/bin/python -m geoloop.train --config configs/phase2_copy_mobius.toml \
+  --checkpoint runs/copy-mobius-17/last.pt \
+  --diagnostics-jsonl runs/copy-mobius-17/train-cycles.jsonl
+.venv/bin/python -m geoloop.evaluate --checkpoint runs/copy-mobius-17/last.pt \
+  --sweep 1 4 8 --jsonl runs/copy-mobius-17/sweep.jsonl \
+  --diagnostics-jsonl runs/copy-mobius-17/validation-cycles.jsonl
+```
+
+Each line covers one complete shared core cycle for a single microbatch. Cycle zero is the prelude output and serves as the reference even when anchor injection is off. Records start at `cycle = 1`. The file includes the resolved configuration, software revision, device, checkpoint path, split, step, zero-based batch index, input length and applicable command or pair count.
+
+Training records the forward and backward passes that produced optimizer update `step`. The global batch index continues from the checkpoint cursor. `cycles` gives the sampled forward depth for that microbatch. Collection adds computation and I/O, so disable it for training speed measurements.
+
+Validation records the saved checkpoint step. After scoring and timing finish, the evaluator regenerates the same validation batches per difficulty and traces one untimed pass at the largest requested depth. All shorter depths share this prefix. For example, the sweep above produces cycles 1–8 once per batch, including intermediate cycles. Warmups produce no records. Match diagnostic `cycle` to sweep `cycles` within the same checkpoint and difficulty.
+
+| Field | Definition |
+|---|---|
+| `mean_norm_drift`, `max_norm_drift` | Mean and maximum absolute deviation of token state lengths from one. Both are null for Pre-RMSNorm. |
+| `angular_step` | Mean cosine distance from the previous cycle. Half the squared distance between unit directions gives the same quantity with better resolution for tiny steps. |
+| `two_cycle_distance` | Mean cosine distance to the state two cycles earlier, null on cycle one. Repeated large one-cycle moves with small two-cycle distances suggest oscillation. |
+| `anchor_alignment` | Mean cosine similarity to the original prelude direction. |
+| `saturation` | Mean effective boost length divided by 0.4 over tokens, blocks and both substeps, including the anchor in the MLP field. Null for unbounded updates. |
+| `state_grad_norm` | L2 norm over the entire cycle output gradient for the microbatch loss divided by the accumulation count. Null during validation and for detached cycles. |
+| `global_grad_norm` | L2 norm of accumulated parameter gradients immediately before clipping. This one value per optimizer update repeats across its records. Null during validation. |
+
+Geometry means include all token positions, even for tasks scored only at the query. Cosine measurements are null if any contributing vector has zero length. A measured zero gradient is distinct from an unavailable gradient.
+
 ## Depth evaluation
 
 Run from the repository root with an existing delayed-copy checkpoint. The first command uses the standard depths of 1, 2, 3, 4, 6, 8, 12 and 16 cycles. The second selects three depths and saves one JSON object per depth in a new file.
@@ -72,7 +103,7 @@ Each JSON Lines record describes one `pairs` and `cycles` combination. As in [re
 
 ## Run record for future experiments
 
-Keep local files under `runs/<run_id>/`. Use a unique identifier such as a UTC timestamp, comparison name and seed. The following is a reporting convention for future work. No automatic logging exists yet.
+Keep local files under `runs/<run_id>/`. Use a unique identifier such as a UTC timestamp, comparison name and seed. Supplement the optional sweep and diagnostic logs with the following run information.
 
 | Record | Minimum information |
 |---|---|

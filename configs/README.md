@@ -19,7 +19,7 @@ Use a separate checkpoint and sweep file for each task, update and seed. For exa
   --sweep --jsonl runs/copy-mobius-17/sweep.jsonl
 ```
 
-The evaluator restores the update from the checkpoint. See the [comparison protocol](../docs/reproducibility.md#shared-core-geometry).
+The evaluator restores the update from the checkpoint. See the [comparison protocol](../docs/reproducibility.md#shared-core-geometry). Append `--diagnostics-jsonl PATH` to either command to record [per-cycle measurements](../docs/reproducibility.md#geometry-diagnostics) in a separate file.
 
 ## Delayed copy
 

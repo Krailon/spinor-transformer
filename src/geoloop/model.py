@@ -8,6 +8,7 @@ from torch import Tensor, nn
 
 from .attention import CausalAttention, rotary_table
 from .config import ModelConfig
+from .diagnostics import CycleTrace
 from .geometry import clipped_add, mobius_boost, normalized_add
 
 VOCAB_SIZE = 256
@@ -43,20 +44,28 @@ class Block(nn.Module):
         self.attn_norm = nn.Identity() if self.spherical else nn.RMSNorm(config.width)
         self.mlp_norm = nn.Identity() if self.spherical else nn.RMSNorm(config.width)
 
-    def update(self, state: Tensor, field: Tensor) -> Tensor:
+    def update(self, state: Tensor, field: Tensor, trace: CycleTrace | None = None) -> Tensor:
         if self.spherical:
-            return self.sphere_update(state, 0.5 * field / self.scale)
+            step = 0.5 * field / self.scale
+            if trace is not None and self.sphere_update is not normalized_add:
+                trace.displacement(step)
+            return self.sphere_update(state, step)
         return state + field
 
     def forward(
-        self, state: Tensor, positions: Tensor, anchor_field: Tensor | None = None
+        self,
+        state: Tensor,
+        positions: Tensor,
+        anchor_field: Tensor | None = None,
+        *,
+        trace: CycleTrace | None = None,
     ) -> Tensor:
         attention = self.attention(self.scale * self.attn_norm(state), positions)
-        state = self.update(state, attention)
+        state = self.update(state, attention, trace)
         field = self.mlp(self.scale * self.mlp_norm(state))
         if anchor_field is not None:
             field = field + anchor_field
-        return self.update(state, field)
+        return self.update(state, field, trace)
 
 
 class LoopedTransformer(nn.Module):
@@ -77,15 +86,27 @@ class LoopedTransformer(nn.Module):
         self.register_buffer("positions", table, persistent=False)
 
     def _run_core(
-        self, state: Tensor, positions: Tensor, anchor_field: Tensor | None, cycles: int
+        self,
+        state: Tensor,
+        positions: Tensor,
+        anchor_field: Tensor | None,
+        cycles: int,
+        trace: CycleTrace | None = None,
     ) -> Tensor:
         for _ in range(cycles):
             for block in self.core:
-                state = block(state, positions, anchor_field=anchor_field)
+                state = block(state, positions, anchor_field=anchor_field, trace=trace)
+            if trace is not None:
+                trace.end_cycle(state, spherical=self.config.norm == "post")
         return state
 
     def forward(
-        self, ids: Tensor, *, cycles: int | None = None, gradient_cycles: int | None = None
+        self,
+        ids: Tensor,
+        *,
+        cycles: int | None = None,
+        gradient_cycles: int | None = None,
+        trace: CycleTrace | None = None,
     ) -> Tensor:
         """Map [B, L] IDs to [B, L, 256] logits, optionally limiting training gradients
         to the last gradient_cycles complete passes through the shared core.
@@ -105,6 +126,8 @@ class LoopedTransformer(nn.Module):
         if self.config.norm == "post":
             state = F.normalize(state, dim=-1)
         state = self.prelude(state, positions)
+        if trace is not None:
+            trace.start(state)
         anchor_field = None
         if self.config.anchor_strength:
             # Convert the unit direction to MLP output units once. The post update
@@ -113,11 +136,15 @@ class LoopedTransformer(nn.Module):
             anchor_field = gain * F.normalize(state, dim=-1)
         if self.training and gradient_cycles is not None and gradient_cycles < cycles:
             with torch.no_grad():
-                state = self._run_core(state, positions, anchor_field, cycles - gradient_cycles)
+                state = self._run_core(
+                    state, positions, anchor_field, cycles - gradient_cycles, trace
+                )
             # Cut only the recurrent path. The original anchor still links to the prelude.
             state = state.detach()
             cycles = gradient_cycles
-        state = self._run_core(state, positions, anchor_field, cycles)
+        state = self._run_core(state, positions, anchor_field, cycles, trace)
+        if trace is not None:
+            trace.finish()
         state = self.coda(state, positions)
         if self.config.norm == "post":
             state = math.sqrt(self.config.width) * state

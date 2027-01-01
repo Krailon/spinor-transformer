@@ -14,6 +14,8 @@ The suite covers configuration, delayed-copy sampling, attention and gradient pa
 
 [Core update tests](test_core_update.py) compare matched configurations, initial weights and prelude and coda outputs. [Model tests](test_model.py) check FP64 derivatives through a complete cycle, unit norms, causality and shared gradients. The training, checkpoint and evaluation suites cover Pre-RMSNorm and all three spherical updates.
 
+[Diagnostic tests](test_diagnostics.py) use known oscillating states, saturated fields and independently retained gradients. They check exact forward and backward parity, pre-clipping norms, checkpoint replay and separation of validation traces from timed sweeps on CPU and CUDA.
+
 - Keep fast deterministic tests on CPU. Mark cases requiring a CUDA device with `gpu` and expensive cases with `slow`. Make GPU-specific setup safe to collect in a CPU-only environment.
 - Use pytest for explicit examples and regressions. Use Hypothesis for randomized invariants, with bounded shapes and explicit degenerate cases. CI selects the built-in `ci` profile. Preserve failing examples as regression cases and record any replay seed and Hypothesis version.
 - Compare geometric identities and gradients against FP64 references. State absolute and relative tolerances with a reason. Test suffix perturbations, parameter reuse and checkpoint resumption before interpreting training results.

@@ -16,7 +16,7 @@ def _check_inputs(state: Tensor, displacement: Tensor) -> None:
         raise ValueError("sphere updates require floating-point inputs")
 
 
-def _bounded_parameter(displacement: Tensor) -> Tensor:
+def bounded_parameter(displacement: Tensor) -> Tensor:
     """Saturate the effective boost p directly, as in the standalone prototype."""
     q = 0.5 * displacement
     squared_norm = q.square().sum(dim=-1, keepdim=True)
@@ -32,13 +32,13 @@ def normalized_add(state: Tensor, displacement: Tensor) -> Tensor:
 def clipped_add(state: Tensor, displacement: Tensor) -> Tensor:
     """Normalize after adding 2p, matching the boost's saturation and first-order step."""
     _check_inputs(state, displacement)
-    return F.normalize(state + 2 * _bounded_parameter(displacement), dim=-1)
+    return F.normalize(state + 2 * bounded_parameter(displacement), dim=-1)
 
 
 def mobius_boost(state: Tensor, displacement: Tensor) -> Tensor:
     """Apply M_p to a unit state. Negating the same displacement reverses the map."""
     _check_inputs(state, displacement)
-    p = _bounded_parameter(displacement)
+    p = bounded_parameter(displacement)
     squared_norm = p.square().sum(dim=-1, keepdim=True)
     alignment = (p * state).sum(dim=-1, keepdim=True)
     # For unit states the denominator is at least (1 - BOOST_CAP)**2.

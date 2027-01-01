@@ -6,7 +6,7 @@ This project builds a causal, weight-tied Transformer from scratch in PyTorch. I
 
 **Status • Phase 2 • Shared core geometry**
 
-The [spherical Transformer](src/geoloop/README.md#sphere-updates) supports normalized addition, saturation-matched clipping and bounded Möbius updates in the shared core. The [matched configurations](configs/README.md#shared-core-geometry) cover all three synthetic benchmarks. No language-model or reasoning results have been reproduced here.
+The [spherical Transformer](src/geoloop/README.md#sphere-updates) supports normalized addition, saturation-matched clipping and bounded Möbius updates in the shared core. The [matched configurations](configs/README.md#shared-core-geometry) cover all three synthetic benchmarks. Optional [geometry diagnostics](docs/reproducibility.md#geometry-diagnostics) track state movement, norm drift, anchor alignment, saturation, gradients and oscillation across cycles. No language-model or reasoning results have been reproduced here.
 
 [Setup](#setup) · [Run the prototype](#run-the-prototype) · [Model](#model) · [Mathematics](#mathematics) · [Software stack](#software-stack) · [Experiments](#experiments) · [Evidence](#evidence) · [Reading list](#reading-list)
 
@@ -195,6 +195,7 @@ See the conventions for [source](src/geoloop/README.md), [configs](configs/READM
 |---|---|
 | `src/geoloop/model.py` | Embedding, prelude, shared core, coda and output |
 | [`src/geoloop/geometry.py`](src/geoloop/geometry.py) | Normalized addition, saturation-matched addition and bounded Möbius boost |
+| [`src/geoloop/diagnostics.py`](src/geoloop/diagnostics.py) | Per-cycle geometry and gradient measurements, JSON Lines export |
 | `src/geoloop/attention.py` | QKV, RoPE, mask tests, later grouped queries |
 | `src/geoloop/loop.py` | Deterministic training depth selection |
 | `src/geoloop/data.py` | Deterministic delayed copy, register tracking, bracket depth and target selection |

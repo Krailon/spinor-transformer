@@ -22,6 +22,7 @@ from .config import (
     Config,
 )
 from .data import scored_logits, task_batch
+from .diagnostics import CycleTrace, DiagnosticLog, diagnostic_log
 from .model import LoopedTransformer
 
 DEFAULT_DEPTHS = (1, 2, 3, 4, 6, 8, 12, 16)
@@ -248,6 +249,9 @@ def _parse_args() -> argparse.Namespace:
         "--warmup", type=int, help=f"Unscored forwards per sweep depth (default {DEFAULT_WARMUP})"
     )
     parser.add_argument("--jsonl", type=Path, help="Write sweep records to a new JSON Lines file")
+    parser.add_argument(
+        "--diagnostics-jsonl", type=Path, help="New file for untimed cycle diagnostics"
+    )
     args = parser.parse_args()
     if args.cycles is not None and args.cycles < 1:
         parser.error("--cycles must be positive")
@@ -264,6 +268,12 @@ def _parse_args() -> argparse.Namespace:
             parser.error(str(exc))
     if args.jsonl and args.jsonl.exists():
         parser.error("choose a new --jsonl path")
+    if (
+        args.jsonl
+        and args.diagnostics_jsonl
+        and args.jsonl.resolve() == args.diagnostics_jsonl.resolve()
+    ):
+        parser.error("--jsonl and --diagnostics-jsonl require distinct files")
     return args
 
 
@@ -292,6 +302,49 @@ def main() -> None:
     model = LoopedTransformer(config.model)
     model.load_state_dict(state["model"])
     model.to(args.device)
+    with diagnostic_log(
+        args.diagnostics_jsonl,
+        config,
+        args.checkpoint,
+        args.device,
+        "validation",
+        state.get("commit"),
+    ) as log:
+        _report(args, model, config, state["step"], state.get("commit"))
+        if log is not None:
+            _trace_validation(args, model, config, state["step"], log)
+
+
+@torch.inference_mode()
+def _trace_validation(
+    args: argparse.Namespace,
+    model: LoopedTransformer,
+    config: Config,
+    step: int,
+    log: DiagnosticLog,
+) -> None:
+    """Replay only after scoring and timing. Shorter depths share the same core prefix."""
+    model.eval()
+    cycles = max(args.sweep) if args.sweep else args.cycles or config.model.cycles
+    batches = args.batches or (DEFAULT_BATCHES if args.sweep else 1)
+    device = torch.device(args.device)
+    for commands, pairs in _difficulties(config, args.commands, args.pairs):
+        for index in range(batches):
+            inputs, _ = task_batch(
+                config, "validation", index, device, commands=commands, pairs=pairs
+            )
+            trace = CycleTrace()
+            model(inputs, cycles=cycles, trace=trace)
+            log.write(trace, step=step, index=index)
+
+
+def _report(
+    args: argparse.Namespace,
+    model: LoopedTransformer,
+    config: Config,
+    step: int,
+    checkpoint_commit: str | None,
+) -> None:
     if args.sweep is None:
         cycles = config.model.cycles if args.cycles is None else args.cycles
         for commands, pairs in _difficulties(config, args.commands, args.pairs):
@@ -323,9 +376,9 @@ def main() -> None:
     if args.jsonl:
         metadata = {
             "checkpoint": str(args.checkpoint),
-            "checkpoint_commit": state.get("commit"),
+            "checkpoint_commit": checkpoint_commit,
             "evaluation_commit": revision(),
-            "step": state["step"],
+            "step": step,
             "config": asdict(config),
             "device": args.device,
             "gpu": torch.cuda.get_device_name() if args.device == "cuda" else None,
