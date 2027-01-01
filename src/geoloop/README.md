@@ -6,18 +6,18 @@ After [setup](../../README.md#setup), uv installs `geoloop` from this directory.
 
 `geoloop.model.LoopedTransformer(ModelConfig)` takes integer IDs of shape `[batch, length]` in 0 through 255. Length must be between one and the configured context. It returns raw logits `[batch, length, 256]`. The data loader shifts the targets once.
 
-The embedding, prelude, coda and output projection are independent. The core is an ordered list of `K` distinct blocks executed `R` times. Each pass recomputes attention and retains the full gradient path. Defaults give four unique blocks and eight block calls. Changing the cycle count leaves the number of parameters unchanged.
+The embedding, prelude, coda and output projection are independent. The core is an ordered list of `K` distinct blocks executed `R` times. Each pass recomputes attention. Defaults give four unique blocks and eight block calls. Changing the cycle count leaves the number of parameters unchanged.
 
 Each block computes bias-free QKV projections, applies adjacent-pair RoPE at base 10,000 to queries and keys, and uses causal scaled dot-product attention. Positions depend only on the byte offset. A SwiGLU MLP reads the attention-updated state. Both substeps follow the same residual convention.
 
 - **Pre-RMSNorm** evaluates each field on a learned RMS-normalized input and adds it to the unnormalized residual stream. A final RMSNorm precedes readout.
 - **Post-RMSNorm** starts with unit-length embeddings. For a state `s` and width `D`, the field sees `sqrt(D) * s`. The update is `normalize(s + 0.5 * field / sqrt(D))`. Both substeps restore unit length without an affine gain. Readout sees `sqrt(D) * s`.
 
-Call `model(ids, cycles=R)` to select any positive number of cycles for this forward pass. Omitting the override uses `model.config.cycles`. The trainer selects the depth with [training_cycles](loop.py) before each microbatch. Both baselines retain full gradients with no dropout or KV cache.
+Call `model(ids, cycles=R)` to select any positive number of cycles for this forward pass. Omitting the override uses `model.config.cycles`. The trainer selects the depth with [training_cycles](loop.py) before each microbatch. Neither baseline uses dropout or a KV cache.
 
 ### Input anchoring
 
-With positive `model.anchor_strength` (λ), the model computes a unit direction `a` for each token by normalizing the prelude output along the feature dimension. It forms `λ * sqrt(D) * a` once per forward pass and adds that same tensor to the MLP output in every shared block on every cycle. Gradients from all these uses flow back to the prelude. Attention, prelude and coda receive no direct injection.
+With positive `model.anchor_strength` (λ), the model computes a unit direction `a` for each token by normalizing the prelude output along the feature dimension. It forms `λ * sqrt(D) * a` once per forward pass and adds that same tensor to the MLP output in every shared block on every cycle. Gradients from differentiable cycles flow back to the prelude. Attention, prelude and coda receive no direct injection.
 
 For attention-updated state `s` and MLP output `f`, the two updates are
 
@@ -25,6 +25,12 @@ For attention-updated state `s` and MLP output `f`, the two updates are
 - Post-RMSNorm uses `normalize(s + 0.5 * (f / sqrt(D) + λ * a))`.
 
 At the default strength of zero, the model skips anchor computation and addition. Anchoring adds no parameters.
+
+### Truncated backpropagation
+
+In training mode, `model(ids, cycles=R, gradient_cycles=G)` always runs all `R` cycles. If `G` is omitted or covers the full depth, gradients pass through the whole model. Otherwise the first `R - G` cycles run under `torch.no_grad()`. Only their output state is detached. The last `G` cycles use the original live anchor and backpropagate through every block. The coda and readout remain differentiable.
+
+Without anchoring, a truncated microbatch sends no gradients to the embedding or prelude. With gradient accumulation, those parameters can still receive gradients from other microbatches whose depth fits the window. Evaluation uses all requested cycles regardless of the training window.
 
 ## Training and validation
 

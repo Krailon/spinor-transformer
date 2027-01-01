@@ -67,7 +67,11 @@ class Trainer:
         for offset in range(settings.accumulation):
             index = self.cursor + offset
             inputs, targets = copy_batch(self.config, "train", index, self.device)
-            logits = self.model(inputs, cycles=training_cycles(self.config, index))
+            logits = self.model(
+                inputs,
+                cycles=training_cycles(self.config, index),
+                gradient_cycles=settings.gradient_cycles,
+            )
             loss = F.cross_entropy(logits.flatten(0, 1), targets.reshape(-1))
             scaled = loss / settings.accumulation
             torch.autograd.backward(scaled)
@@ -96,7 +100,7 @@ class Trainer:
 
     def resume(self, path: Path) -> None:
         state = load_checkpoint(path)
-        # Phase 0 checkpoints omit the optional training depth bounds.
+        # Resolve older checkpoints with the original fixed-depth/full-gradient defaults.
         if Config.from_dict(state["config"]) != self.config:
             raise ValueError("checkpoint configuration differs from the requested run")
         step = state["step"]

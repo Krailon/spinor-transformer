@@ -4,7 +4,7 @@
 
 This project builds a causal, weight-tied Transformer from scratch in PyTorch. Its main experiment replaces normalized residual addition with a bounded Möbius update. A second experiment adds rotations. Both use ordinary real tensors. The goal is to identify which change, if any, improves held-out prediction, reasoning or inference cost.
 
-**Status • Phase 1, step 2 • Optional input anchoring**
+**Status • Phase 1, step 3 • Truncated backpropagation**
 
 The [model package](src/geoloop/README.md) implements two baselines with fixed or random training depth, synthetic byte training and checkpoint evaluation. The standalone CPU example also illustrates the proposed geometric updates. No language-model or reasoning results have been reproduced here.
 
@@ -27,7 +27,7 @@ For NVIDIA GPUs use `uv sync --locked --extra cu132` instead. Choose one backend
 
 After CPU setup, run the [correctness suite](tests/README.md) with `.venv/bin/pytest -m "not gpu"`. It uses tiny synthetic inputs and temporary checkpoints. No corpus is required.
 
-Both the Pre-RMSNorm Transformer and the unit-sphere Post-RMSNorm control support fixed or random depth with optional input anchoring. The [paired configurations](configs/README.md) compare three fixed cycles with a uniform draw of 2–7 cycles per training microbatch. Choose a fixed evaluation depth with `--cycles`. Both models backpropagate through all cycles.
+Both the Pre-RMSNorm Transformer and the unit-sphere Post-RMSNorm control support fixed or random depth with optional input anchoring. The [paired configurations](configs/README.md) compare three fixed cycles with a uniform draw of 2–7 cycles per training microbatch. Each has full-gradient and two-cycle backpropagation variants. Choose a fixed evaluation depth with `--cycles`.
 
 The first research milestone is a curve of **held-out quality against measured inference cost** with paired seeds. A flat or negative result still tells us whether the geometry is worth its cost.
 
@@ -196,9 +196,11 @@ Keep the update function independent of the field network. Give each integrator 
 
 ### Training the recurrent core
 
-The current implementation uses full gradients. When enabled, the anchor is the normalized prelude output, reused at every shared block's MLP update. The following planned procedure adds truncated backpropagation.
+Training uses full gradients by default. Set `training.gradient_cycles = 2` to backpropagate through the final two passes of the shared core. Each pass includes every core block. The following procedure describes the [anchored random-depth configuration](configs/phase1_random_anchor_truncated_copy_pre.toml).
 
-For each optimizer microbatch, draw $k$ uniformly from 0 through 5. Compute the prelude anchor once with gradients. Run $k$ shared cycles with gradients disabled, detach the resulting state, then run two differentiable cycles with the **original, live** anchor. Backpropagate through those cycles, the coda and the anchor path. Share all core weights and scalar rates across cycles. Keep the initial fixed-depth control at three cycles.
+For each training microbatch, sample a total depth of $k+2$ cycles with $k$ uniform from 0 through 5. Compute the prelude anchor once with gradients. If $k>0$, run $k$ shared cycles with gradients disabled and detach the resulting state. When $k=0$, preserve the full gradient path. Run the final two differentiable cycles with the **original, live** anchor. Backpropagate through those cycles, the coda and the anchor path.
+
+**Unanchored control.** When truncation cuts the recurrent path and the anchor is off, that microbatch contributes no gradient to the embedding or prelude. At fixed depth three with a two-cycle window, those parameters stay at initialization.
 
 This [Huginn-inspired procedure](https://arxiv.org/abs/2502.05171) trains over 2–7 cycles with an average of 4.5 forward cycles. It stores activations for two differentiable core cycles. Forward compute still grows with $k$. Better scores at six cycles are within the training range. Eight, twelve and sixteen cycles test extrapolation. Randomized training alone proves neither contraction nor convergence.
 

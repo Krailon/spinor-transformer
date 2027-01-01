@@ -38,3 +38,10 @@ def depth_config(anchor_config: Config, request: pytest.FixtureRequest) -> Confi
     return replace(
         anchor_config, training=replace(anchor_config.training, min_cycles=2, max_cycles=7)
     )
+
+
+@pytest.fixture(params=[None, 2], ids=["full", "truncated"])
+def gradient_config(depth_config: Config, request: pytest.FixtureRequest) -> Config:
+    return replace(
+        depth_config, training=replace(depth_config.training, gradient_cycles=request.param)
+    )

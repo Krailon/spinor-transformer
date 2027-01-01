@@ -2,6 +2,7 @@
 
 import math
 
+import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
@@ -68,12 +69,28 @@ class LoopedTransformer(nn.Module):
         table = rotary_table(config.context, config.width // config.heads)
         self.register_buffer("positions", table, persistent=False)
 
-    def forward(self, ids: Tensor, *, cycles: int | None = None) -> Tensor:
-        """Map byte IDs [B, L] to logits [B, L, 256] at the requested core depth."""
+    def _run_core(
+        self, state: Tensor, positions: Tensor, anchor_field: Tensor | None, cycles: int
+    ) -> Tensor:
+        for _ in range(cycles):
+            for block in self.core:
+                state = block(state, positions, anchor_field=anchor_field)
+        return state
+
+    def forward(
+        self, ids: Tensor, *, cycles: int | None = None, gradient_cycles: int | None = None
+    ) -> Tensor:
+        """Map [B, L] IDs to [B, L, 256] logits, optionally limiting training gradients
+        to the last gradient_cycles complete passes through the shared core.
+        """
         if cycles is None:
             cycles = self.config.cycles
         if type(cycles) is not int or cycles <= 0:
             raise ValueError("cycles must be a positive integer")
+        if gradient_cycles is not None and (
+            type(gradient_cycles) is not int or gradient_cycles <= 0
+        ):
+            raise ValueError("gradient_cycles must be a positive integer")
         if ids.ndim != 2 or not 1 <= ids.size(1) <= self.config.context:
             raise ValueError("expected [batch, length] with length in [1, context]")
         state = self.embedding(ids)
@@ -87,9 +104,13 @@ class LoopedTransformer(nn.Module):
             # converts the combined field back to sphere coordinates.
             gain = self.config.anchor_strength * math.sqrt(self.config.width)
             anchor_field = gain * F.normalize(state, dim=-1)
-        for _ in range(cycles):
-            for block in self.core:
-                state = block(state, positions, anchor_field=anchor_field)
+        if self.training and gradient_cycles is not None and gradient_cycles < cycles:
+            with torch.no_grad():
+                state = self._run_core(state, positions, anchor_field, cycles - gradient_cycles)
+            # Cut only the recurrent path. The original anchor still links to the prelude.
+            state = state.detach()
+            cycles = gradient_cycles
+        state = self._run_core(state, positions, anchor_field, cycles)
         state = self.coda(state, positions)
         if self.config.norm == "post":
             state = math.sqrt(self.config.width) * state

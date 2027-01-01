@@ -15,6 +15,7 @@ from torch import nn
 from geoloop import evaluate, train
 from geoloop.config import Config
 from geoloop.data import copy_batch
+from geoloop.loop import training_cycles
 from geoloop.train import Trainer, lr_factor
 
 
@@ -70,8 +71,8 @@ def test_validation_accounting(config: Config) -> None:
         evaluate.evaluate(trainer.model, config, 0)
 
 
-def test_exact_resume(depth_config: Config, tmp_path: Path) -> None:
-    config = depth_config
+def test_exact_resume(gradient_config: Config, tmp_path: Path) -> None:
+    config = gradient_config
     original = Trainer(config)
     path = tmp_path / "run" / "checkpoint.pt"
     original.train_step()
@@ -135,16 +136,25 @@ def test_cli(
 
 
 @pytest.mark.gpu
-def test_cuda_step_and_resume(depth_config: Config, tmp_path: Path) -> None:
-    config = depth_config
+def test_cuda_step_and_resume(gradient_config: Config, tmp_path: Path) -> None:
+    config = gradient_config
     if not torch.cuda.is_available():
         pytest.skip("CUDA unavailable")
     trainer = Trainer(config, "cuda")
     assert math.isfinite(trainer.train_step())
-    assert all(
-        p.grad is not None and p.grad.is_cuda and torch.isfinite(p.grad).all()
-        for p in trainer.model.parameters()
+    window = config.training.gradient_cycles
+    detached = window is not None and all(
+        training_cycles(config, i) > window for i in range(trainer.cursor)
     )
+    for name, p in trainer.model.named_parameters():
+        if (
+            detached
+            and not config.model.anchor_strength
+            and name.startswith(("embedding.", "prelude."))
+        ):
+            assert p.grad is None
+        else:
+            assert p.grad is not None and p.grad.is_cuda and torch.isfinite(p.grad).all()
     path = tmp_path / "cuda.pt"
     trainer.save(path)
     rng = torch.rand(3, device="cuda")

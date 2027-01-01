@@ -49,27 +49,34 @@ def test_depth_replay_and_independence(config: Config) -> None:
         )
 
 
-def test_depth_per_microbatch_and_fixed_validation(depth_config: Config) -> None:
-    trainer = Trainer(depth_config)
+def test_depth_per_microbatch_and_fixed_validation(gradient_config: Config) -> None:
+    trainer = Trainer(gradient_config)
     model = trainer.model
     counts: list[int] = []
+    tracked: list[int] = []
 
     def record(block: nn.Module, inputs: tuple[Tensor, ...]) -> None:
         if block is model.prelude:
             counts.append(0)
+            tracked.append(0)
         else:
             counts[-1] += 1
+            tracked[-1] += int(torch.is_grad_enabled())
 
     model.prelude.register_forward_pre_hook(record)
     model.core[0].register_forward_pre_hook(record)
     trainer.train_step()
     trainer.train_step()
     before = trainer.cursor
-    assert counts == [training_cycles(depth_config, i) for i in range(before)]
+    assert counts == [training_cycles(gradient_config, i) for i in range(before)]
+    window = gradient_config.training.gradient_cycles
+    assert tracked == [min(n, window) if window is not None else n for n in counts]
     counts.clear()
-    evaluate(model, depth_config, 2, cycles=12)
-    evaluate(model, depth_config, 2)
-    assert counts == [12, 12, depth_config.model.cycles, depth_config.model.cycles]
+    tracked.clear()
+    evaluate(model, gradient_config, 2, cycles=12)
+    evaluate(model, gradient_config, 2)
+    assert counts == [12, 12, gradient_config.model.cycles, gradient_config.model.cycles]
+    assert tracked == [0] * 4
     assert trainer.cursor == before
 
 
@@ -82,6 +89,7 @@ def test_phase0_checkpoint(config: Config, tmp_path: Path) -> None:
     del state["config"]["model"]["anchor_strength"]
     del state["config"]["training"]["min_cycles"]
     del state["config"]["training"]["max_cycles"]
+    del state["config"]["training"]["gradient_cycles"]
     torch.save(state, path)
 
     restored = Trainer(config)
@@ -93,3 +101,6 @@ def test_phase0_checkpoint(config: Config, tmp_path: Path) -> None:
     anchored = replace(config, model=replace(config.model, anchor_strength=0.1))
     with pytest.raises(ValueError, match="configuration"):
         Trainer(anchored).resume(path)
+    truncated = replace(config, training=replace(config.training, gradient_cycles=2))
+    with pytest.raises(ValueError, match="configuration"):
+        Trainer(truncated).resume(path)
