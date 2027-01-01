@@ -2,12 +2,18 @@
 
 ## What can be reproduced today
 
-The [CPU prototype](../README.md#run-the-prototype) is a memorization and causality check. The [evidence section](../README.md#evidence) distinguishes prior local observations from claims in the working paper. No project training pipeline or benchmark results exist yet.
+The [CPU prototype](../README.md#run-the-prototype) is a memorization and causality check. The [evidence section](../README.md#evidence) distinguishes prior local observations from claims in the working paper.
 
 1. Check out the revision under study. Follow the [CPU setup](development.md#select-an-environment) and verify the environment.
 2. Run `uv run --locked --extra cpu examples/tiny_loop.py` from the repository root. The [script](../examples/tiny_loop.py) resets the seed before each mode so the initial weights and batch match. To repeat one mode in a fresh process, append `--mode post`, `--mode mobius` or `--mode spin`.
 3. Use seed 7, one CPU thread, three loops and 80 optimizer steps. Record the initial and final cross-entropy in nats per symbol and the largest absolute deviation of the final state norms from one.
 4. The loss should decrease and maximum norm error should be below `1e-4`. The suffix perturbation must leave the logits at the first eight positions unchanged within `atol=rtol=1e-5`. The rounded observations in the README provide context. Small floating-point differences are expected.
+
+## Phase 0 correctness
+
+Run `.venv/bin/pytest -m "not gpu"` in the locked CPU environment. Both baselines use synthetic [delayed-copy bytes](../data/README.md) with fixed depth. The suite checks that training from a saved optimizer boundary reproduces the same CPU losses, parameters, moments, schedule and RNG draws as uninterrupted execution. It uses one CPU thread and temporary files. No pilot training or research report is required.
+
+For replay, retain the original code revision and lockfile with the [configuration](../configs/README.md). The checkpoint contains the resolved configuration and cursor. Synthetic data is regenerated directly from the seed, split and microbatch index. CUDA tests check device execution and restoration of GPU RNG state. Exact replay across different devices, drivers or backends is not guaranteed.
 
 ## Run record for future experiments
 

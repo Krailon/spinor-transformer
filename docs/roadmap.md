@@ -1,6 +1,6 @@
 # Research roadmap
 
-**Current stage — CPU prototype.** The [standalone script](../examples/tiny_loop.py) is the only runnable model. The next development milestone is Phase 0. The first research deliverable is a paired curve of held-out quality against measured inference cost.
+**Current stage — Phase 0.** The [baselines](../src/geoloop/README.md) have automated correctness checks. The first research deliverable remains a paired curve of held-out quality against measured inference cost.
 
 The [research design](../README.md#experiments) defines the comparisons. Each phase should first satisfy the applicable [checks before scaling](../README.md#required-checks-before-scaling). Record negative and inconclusive findings, including when they end a line of investigation.
 

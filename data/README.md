@@ -1,6 +1,10 @@
 # Data and manifests
 
-No corpus is included. Begin with deterministic synthetic sequences. Record the generator revision, seed, difficulty settings and split membership. Keep held-out examples disjoint from training examples.
+Phase 0 uses [deterministic delayed copy](../src/geoloop/data.py). Each sequence starts with `delay` independent uniform bytes and repeats that prefix to fill `context + 1` bytes. The first `delay - 1` targets have no previous occurrence guaranteed by the task. All targets contribute to the loss.
+
+Each microbatch uses a local NumPy generator seeded from the training seed, split (0 for training, 1 for validation) and zero-based microbatch index. Validation starts at index zero on every call. Separate random streams can produce identical examples by chance, especially for short delays.
+
+## Future corpora
 
 Keep raw and processed files local under this directory. Only this guide and files under `manifests/` are eligible for tracking here. Keep manifests small and review them for sensitive data.
 
