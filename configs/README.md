@@ -1,5 +1,7 @@
 # Training depth, input anchoring and gradient windows
 
+## Delayed copy
+
 | Training depth | Anchor strength | Full gradients | Final two cycles |
 |---|---|---|---|
 | Fixed at 3 | 0 | [Pre](phase0_copy_pre.toml) · [Post](phase0_copy_post.toml) | [Pre](phase1_fixed_truncated_copy_pre.toml) · [Post](phase1_fixed_truncated_copy_post.toml) |
@@ -9,6 +11,21 @@
 
 The [pilot configurations](../README.md#first-training-configuration) vary normalization, training depth, anchor strength and gradient window. Moving between columns changes only `training.gradient_cycles`. The unanchored, fixed-depth truncated control leaves the embedding and prelude frozen because every microbatch cuts their only gradient path.
 
+## Register tracking
+
+The [Pre-RMSNorm](phase1_random_anchor_truncated_register_pre.toml) and [Post-RMSNorm](phase1_random_anchor_truncated_register_post.toml) configurations use the same seed, random depth, anchor strength 0.1 and two-cycle gradient window. They differ only in normalization. Each microbatch uses one command count. With the supplied batch size and accumulation, one update scores 16 answers. The delayed-copy byte budget does not apply.
+
+After [setup](../README.md#setup), use a distinct checkpoint for each task and model. For example, these commands train a register model and evaluate a saved checkpoint.
+
+```bash
+.venv/bin/python -m geoloop.train --config configs/phase1_random_anchor_truncated_register_pre.toml \
+  --checkpoint runs/register-pre/last.pt
+.venv/bin/python -m geoloop.evaluate --checkpoint runs/register-pre/last.pt --sweep \
+  --jsonl runs/register-pre/sweep.jsonl
+```
+
+An unrestricted sweep emits 40 rows across five command counts and eight depths. Add `--commands 64` to evaluate just that difficulty, or use `--cycles 3` in place of `--sweep` for untimed scoring. See the [register evaluation protocol](../docs/reproducibility.md#register-evaluation).
+
 ## Settings
 
 Both TOML tables are required. Omitted fields use the defaults in [config.py](../src/geoloop/config.py). Unknown keys are rejected.
@@ -17,6 +34,7 @@ Both TOML tables are required. Omitted fields use the defaults in [config.py](..
 |---|---|
 | `model` | `width` must divide evenly into `heads` with even head dimension. `hidden` sets the SwiGLU inner width. `context` counts bytes. `core_blocks` gives the number of distinct shared blocks and `cycles` the default number of passes. |
 | `model` anchor | `anchor_strength` is a finite, nonnegative multiplier on the [prelude direction](../src/geoloop/README.md#input-anchoring). Omitting it or setting it to zero disables anchoring. |
+| `training` task | `task = "copy"` is the default for older configurations and checkpoints. Set `task = "register"` for [register tracking](../data/README.md#register-tracking) with context ≥ 257. Only delayed copy uses `delay`. |
 | `training` depth | Omit both bounds for fixed `model.cycles`. Set `min_cycles` and `max_cycles` together to draw one integer uniformly per microbatch, including both endpoints. Both must be positive and the minimum cannot exceed the maximum. |
 | `training` gradients | Omit `gradient_cycles` for full backpropagation. A positive integer limits gradients to that many final core cycles. Shorter or equal depths retain full gradients. Evaluation ignores this setting. |
 | `training` | `seed` controls initialization and sampling. `delay` is the repeated prefix length in bytes. `batch_size` counts sequences per microbatch and `accumulation` counts microbatches per update. `steps` is the total number of optimizer updates. |

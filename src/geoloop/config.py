@@ -7,6 +7,9 @@ from pathlib import Path
 from typing import Any, Literal
 
 Norm = Literal["pre", "post"]
+Task = Literal["copy", "register"]
+REGISTER_LENGTHS = (8, 16, 32, 64, 128)
+REGISTER_TRAIN_RANGE = (8, 32)
 
 
 def _positive_ints(**values: int) -> None:
@@ -60,8 +63,11 @@ class TrainConfig:
     min_cycles: int | None = None
     max_cycles: int | None = None
     gradient_cycles: int | None = None
+    task: Task = "copy"
 
     def __post_init__(self) -> None:
+        if self.task not in ("copy", "register"):
+            raise ValueError("task must be 'copy' or 'register'")
         _positive_ints(
             batch_size=self.batch_size,
             accumulation=self.accumulation,
@@ -98,8 +104,10 @@ class Config:
     training: TrainConfig
 
     def __post_init__(self) -> None:
-        if self.training.delay > self.model.context:
+        if self.training.task == "copy" and self.training.delay > self.model.context:
             raise ValueError("delay must fit within the context")
+        if self.training.task == "register" and self.model.context < 2 * max(REGISTER_LENGTHS) + 1:
+            raise ValueError("register tracking requires context >= 257 for 128 writes and a query")
 
     @classmethod
     def from_dict(cls, settings: dict[str, Any]) -> "Config":

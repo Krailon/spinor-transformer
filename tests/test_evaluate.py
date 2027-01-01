@@ -58,7 +58,7 @@ def test_sweep_accounting(config: Config) -> None:
     batches = [(inputs, inputs), (inputs, torch.zeros_like(inputs)), (inputs, inputs)]
     clock = [0, 1_000_000, 100_000_000, 103_000_000]
     with (
-        patch("geoloop.evaluate.copy_batch", side_effect=batches),
+        patch("geoloop.data.copy_batch", side_effect=batches),
         patch("geoloop.evaluate.perf_counter_ns", side_effect=clock),
         patch.object(model, "forward", wraps=model.forward) as forward,
     ):

@@ -6,6 +6,8 @@ The suite covers configuration, delayed-copy sampling, attention and gradient pa
 
 [Evaluation tests](test_evaluate.py) check identical validation inputs across depths, single-depth parity, model state restoration, JSON Lines output and CUDA execution. A controlled clock checks throughput and latency calculations without assuming any particular hardware speed.
 
+[Register tests](test_register.py) replay generated commands through an independent interpreter, check split membership and verify that only query logits contribute to training loss. They also check causality, resume, per-difficulty scoring and CUDA sweeps.
+
 - Keep fast deterministic tests on CPU. Mark cases requiring a CUDA device with `gpu` and expensive cases with `slow`. Make GPU-specific setup safe to collect in a CPU-only environment.
 - Use pytest for explicit examples and regressions. Use Hypothesis for randomized invariants, with bounded shapes and explicit degenerate cases. CI selects the built-in `ci` profile. Preserve failing examples as regression cases and record any replay seed and Hypothesis version.
 - Compare geometric identities and gradients against FP64 references. State absolute and relative tolerances with a reason. Test suffix perturbations, parameter reuse and checkpoint resumption before interpreting training results.

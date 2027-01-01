@@ -1,8 +1,26 @@
 # Data and manifests
 
-Phase 0 uses [deterministic delayed copy](../src/geoloop/data.py). Each sequence starts with `delay` independent uniform bytes and repeats that prefix to fill `context + 1` bytes. The first `delay - 1` targets have no previous occurrence guaranteed by the task. All targets contribute to the loss.
+## Delayed copy
+
+The default [delayed-copy task](../src/geoloop/data.py) starts with `delay` independent uniform bytes and repeats that prefix to fill `context + 1` bytes. The first `delay - 1` targets have no previous occurrence guaranteed by the task. All targets contribute to the loss.
 
 Each microbatch uses a local NumPy generator seeded from the training seed, split (0 for training, 1 for validation) and zero-based microbatch index. Validation starts at index zero on every call. Separate random streams can produce identical examples by chance, especially for short delays.
+
+## Register tracking
+
+Each prompt contains writes to four registers A–D and a single query. For example, `A=3 B=7 C=2 D=0 A=9 C=5 D=4 B=1 ?A` has answer `9`. Later writes to other registers leave A unchanged.
+
+| Element | Encoding in decimal bytes |
+|---|---|
+| Write | Address 16–19 for A–D followed by a value 0–15 |
+| Query | One byte 32–35 for A–D |
+| Answer | One target byte 0–15, held outside the prompt |
+
+The first four writes initialize each register once in random order. The remaining addresses and all values are drawn uniformly. The queried register is uniform. Resample the write history until the queried register has been overwritten and its last two values differ. The answer is the value of its last write. Noiseless scoring uses the final query position and all 256 logits.
+
+Training draws one length uniformly from 8 through 32 writes per microbatch, including initialization. Validation uses 8, 16, 32, 64 and 128 writes. Each prompt has `2 * commands + 1` input bytes with no padding. The longest prompt requires a context of at least 257.
+
+The [generator](../src/geoloop/data.py) uses local NumPy generators seeded by `[seed, 3, index]` for length and `[seed, 4, split, index, commands]` for content. The index counts microbatches from zero. Split 0 denotes training and split 1 validation. To guarantee disjoint histories even across seeds and queries, hash the encoded writes alone with SHA-256. Accept a history for validation if the first digest byte is below 128 and for training otherwise. Repeats within a split are possible.
 
 ## Future corpora
 

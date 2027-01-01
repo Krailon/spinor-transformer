@@ -1,4 +1,4 @@
-"""Fixed or random-depth FP32 training on deterministic delayed-copy bytes."""
+"""Fixed or random-depth FP32 training on deterministic synthetic tasks."""
 
 import argparse
 import math
@@ -15,7 +15,7 @@ from torch.optim.lr_scheduler import LambdaLR
 
 from .checkpoint import load_checkpoint, restore_rng, rng_state, save_checkpoint
 from .config import Config
-from .data import copy_batch
+from .data import scored_logits, task_batch
 from .loop import training_cycles
 from .model import LoopedTransformer
 
@@ -66,13 +66,13 @@ class Trainer:
         total = torch.zeros((), device=self.device)
         for offset in range(settings.accumulation):
             index = self.cursor + offset
-            inputs, targets = copy_batch(self.config, "train", index, self.device)
+            inputs, targets = task_batch(self.config, "train", index, self.device)
             logits = self.model(
                 inputs,
                 cycles=training_cycles(self.config, index),
                 gradient_cycles=settings.gradient_cycles,
             )
-            loss = F.cross_entropy(logits.flatten(0, 1), targets.reshape(-1))
+            loss = F.cross_entropy(scored_logits(logits, targets), targets.reshape(-1))
             scaled = loss / settings.accumulation
             torch.autograd.backward(scaled)
             total += scaled.detach()
@@ -100,7 +100,7 @@ class Trainer:
 
     def resume(self, path: Path) -> None:
         state = load_checkpoint(path)
-        # Resolve older checkpoints with the original fixed-depth/full-gradient defaults.
+        # Omitted settings in older checkpoints resolve to their original defaults.
         if Config.from_dict(state["config"]) != self.config:
             raise ValueError("checkpoint configuration differs from the requested run")
         step = state["step"]
@@ -137,7 +137,8 @@ def main() -> None:
         loss = trainer.train_step()
         if trainer.step % args.save_every == 0 or trainer.step == config.training.steps:
             trainer.save(args.checkpoint)
-            print(f"step={trainer.step} loss={loss:.6f} nats/byte")
+            unit = "answer" if config.training.task == "register" else "byte"
+            print(f"step={trainer.step} loss={loss:.6f} nats/{unit}")
 
 
 if __name__ == "__main__":

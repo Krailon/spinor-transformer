@@ -4,7 +4,7 @@ import argparse
 import json
 import math
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from time import perf_counter_ns
 
@@ -14,8 +14,8 @@ import torch.nn.functional as F
 from torch import Tensor
 
 from .checkpoint import load_checkpoint, revision
-from .config import Config
-from .data import copy_batch
+from .config import REGISTER_LENGTHS, REGISTER_TRAIN_RANGE, Config
+from .data import scored_logits, task_batch
 from .model import LoopedTransformer
 
 DEFAULT_DEPTHS = (1, 2, 3, 4, 6, 8, 12, 16)
@@ -27,6 +27,17 @@ DEFAULT_WARMUP = 2
 class Metrics:
     nats: float
     targets: int
+    correct: int
+    commands: int | None = field(default=None, kw_only=True)
+
+    @property
+    def accuracy(self) -> float:
+        """Top-1 accuracy per scored byte, equal to exact match for register answers."""
+        return self.correct / self.targets
+
+    @property
+    def mean_loss(self) -> float:
+        return self.nats / self.targets
 
     @property
     def bits_per_byte(self) -> float:
@@ -38,16 +49,11 @@ class DepthMetrics(Metrics):
     """Quality and forward-only cost for one depth, excluding warmup."""
 
     cycles: int
-    correct: int
     block_evaluations: int
     forward_seconds: float
     p50_ms: float
     p95_ms: float
     peak_cuda_bytes: int | None
-
-    @property
-    def accuracy(self) -> float:
-        return self.correct / self.targets
 
     @property
     def bytes_per_second(self) -> float:
@@ -73,7 +79,13 @@ def _timed_forward(
 
 @torch.inference_mode()
 def _score(
-    model: LoopedTransformer, config: Config, batches: int, cycles: int, *, warmup: int | None
+    model: LoopedTransformer,
+    config: Config,
+    batches: int,
+    cycles: int,
+    *,
+    warmup: int | None,
+    commands: int | None,
 ) -> Metrics:
     """Use the same ordered validation prefix at every depth. None disables profiling."""
     if type(batches) is not int or batches < 1:
@@ -89,12 +101,12 @@ def _score(
     peak = None
     try:
         if warmup:
-            inputs = copy_batch(config, "validation", 0, device)[0]
+            inputs = task_batch(config, "validation", 0, device, commands=commands)[0]
             for _ in range(warmup):
                 model(inputs, cycles=cycles)
             del inputs
         for index in range(batches):
-            inputs, targets = copy_batch(config, "validation", index, device)
+            inputs, targets = task_batch(config, "validation", index, device, commands=commands)
             if warmup is None:
                 logits = model(inputs, cycles=cycles)
             else:
@@ -102,22 +114,23 @@ def _score(
                 durations.append(elapsed)
                 if allocated is not None:
                     peak = max(peak or 0, allocated)
-                correct += int((logits.argmax(dim=-1) == targets).sum().item())
-            nats += F.cross_entropy(
-                logits.flatten(0, 1), targets.reshape(-1), reduction="sum"
-            ).item()
+            logits = scored_logits(logits, targets)
+            targets = targets.reshape(-1)
+            correct += int((logits.argmax(dim=-1) == targets).sum().item())
+            nats += F.cross_entropy(logits, targets, reduction="sum").item()
             count += targets.numel()
             del logits
     finally:
         for module, mode in modes.items():
             module.training = mode
     if warmup is None:
-        return Metrics(nats, count)
+        return Metrics(nats, count, correct, commands=commands)
     p50, p95 = np.percentile(durations, [50, 95]) / 1e6
     return DepthMetrics(
         nats=nats,
         targets=count,
         correct=correct,
+        commands=commands,
         cycles=cycles,
         block_evaluations=batches * (2 + config.model.core_blocks * cycles),
         forward_seconds=sum(durations) / 1e9,
@@ -128,11 +141,24 @@ def _score(
 
 
 def evaluate(
-    model: LoopedTransformer, config: Config, batches: int, *, cycles: int | None = None
+    model: LoopedTransformer,
+    config: Config,
+    batches: int,
+    *,
+    cycles: int | None = None,
+    commands: int | None = None,
 ) -> Metrics:
-    """Score a single depth without profiling or advancing training."""
+    """Score one depth and difficulty. Register tracking defaults to 32 commands."""
     depth = config.model.cycles if cycles is None else cycles
-    return _score(model, config, batches, depth, warmup=None)
+    if config.training.task == "register" and commands is None:
+        commands = REGISTER_TRAIN_RANGE[1]
+    return _score(model, config, batches, depth, warmup=None, commands=commands)
+
+
+def _difficulties(config: Config, commands: int | None) -> tuple[int | None, ...]:
+    if config.training.task == "register" and commands is None:
+        return REGISTER_LENGTHS
+    return (commands,)
 
 
 def _validate_sweep(depths: Sequence[int], warmup: int) -> None:
@@ -151,14 +177,16 @@ def evaluate_sweep(
     *,
     depths: Sequence[int] = DEFAULT_DEPTHS,
     warmup: int = DEFAULT_WARMUP,
+    commands: int | None = None,
 ) -> list[DepthMetrics]:
-    """Measure independent full forwards at each requested depth in order."""
+    """Measure each difficulty at every requested depth in order."""
     _validate_sweep(depths, warmup)
     results = []
-    for depth in depths:
-        metrics = _score(model, config, batches, depth, warmup=warmup)
-        assert isinstance(metrics, DepthMetrics)
-        results.append(metrics)
+    for length in _difficulties(config, commands):
+        for depth in depths:
+            metrics = _score(model, config, batches, depth, warmup=warmup, commands=length)
+            assert isinstance(metrics, DepthMetrics)
+            results.append(metrics)
     return results
 
 
@@ -166,6 +194,12 @@ def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    parser.add_argument(
+        "--commands",
+        type=int,
+        choices=REGISTER_LENGTHS,
+        help="Restrict register tracking to one command count (default all)",
+    )
     parser.add_argument(
         "--batches", type=int, help=f"Scored batches (default 1, or {DEFAULT_BATCHES} for sweeps)"
     )
@@ -201,28 +235,42 @@ def _parse_args() -> argparse.Namespace:
     return args
 
 
+def _quality(metrics: Metrics) -> str:
+    if metrics.commands is not None:
+        return (
+            f"commands={metrics.commands} answers={metrics.targets} "
+            f"exact_match={metrics.accuracy:.6f} nats_per_answer={metrics.mean_loss:.6f}"
+        )
+    return f"targets={metrics.targets} bits_per_byte={metrics.bits_per_byte:.6f}"
+
+
 def main() -> None:
     args = _parse_args()
     state = load_checkpoint(args.checkpoint)
     config = Config.from_dict(state["config"])
+    if args.commands is not None and config.training.task != "register":
+        raise SystemExit("--commands requires a register tracking checkpoint")
     model = LoopedTransformer(config.model)
     model.load_state_dict(state["model"])
     model.to(args.device)
     if args.sweep is None:
         cycles = config.model.cycles if args.cycles is None else args.cycles
-        metrics = evaluate(model, config, args.batches or 1, cycles=cycles)
-        print(
-            f"targets={metrics.targets} bits_per_byte={metrics.bits_per_byte:.6f} cycles={cycles}"
-        )
+        for length in _difficulties(config, args.commands):
+            metrics = evaluate(model, config, args.batches or 1, cycles=cycles, commands=length)
+            print(f"{_quality(metrics)} cycles={cycles}")
         return
 
     batches = args.batches or DEFAULT_BATCHES
-    results = evaluate_sweep(model, config, batches, depths=args.sweep, warmup=args.warmup)
+    results = evaluate_sweep(
+        model, config, batches, depths=args.sweep, warmup=args.warmup, commands=args.commands
+    )
     for row in results:
+        rate = "answers_per_second" if row.commands is not None else "bytes_per_second"
+        accuracy = "" if row.commands is not None else f"accuracy={row.accuracy:.6f} "
         print(
-            f"cycles={row.cycles} targets={row.targets} bits_per_byte={row.bits_per_byte:.6f} "
-            f"accuracy={row.accuracy:.6f} block_evaluations={row.block_evaluations} "
-            f"bytes_per_second={row.bytes_per_second:.2f} p50_ms={row.p50_ms:.3f} "
+            f"cycles={row.cycles} {_quality(row)} {accuracy}"
+            f"block_evaluations={row.block_evaluations} "
+            f"{rate}={row.bytes_per_second:.2f} p50_ms={row.p50_ms:.3f} "
             f"p95_ms={row.p95_ms:.3f} peak_cuda_bytes={row.peak_cuda_bytes}"
         )
     if args.jsonl:
@@ -251,6 +299,12 @@ def main() -> None:
                     "accuracy": row.accuracy,
                     "bytes_per_second": row.bytes_per_second,
                 }
+                if row.commands is not None:
+                    record.update(
+                        exact_match=row.accuracy,
+                        nats_per_answer=row.mean_loss,
+                        answers_per_second=row.bytes_per_second,
+                    )
                 print(json.dumps(record, allow_nan=False), file=output)
 
 

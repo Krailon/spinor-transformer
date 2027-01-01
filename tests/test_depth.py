@@ -90,6 +90,7 @@ def test_phase0_checkpoint(config: Config, tmp_path: Path) -> None:
     del state["config"]["training"]["min_cycles"]
     del state["config"]["training"]["max_cycles"]
     del state["config"]["training"]["gradient_cycles"]
+    del state["config"]["training"]["task"]
     torch.save(state, path)
 
     restored = Trainer(config)

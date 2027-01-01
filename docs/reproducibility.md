@@ -48,6 +48,14 @@ The wall clock covers embedding through logits, excluding batch construction, de
 
 JSON Lines also includes raw counts and totals, checkpoint path and step, resolved configuration, checkpoint and evaluation revisions when available, device, PyTorch build, precision, thread count and sampling settings. Use the same validation seed, shapes, batch count, device and warmup protocol for paired comparisons. Increase the sample count before drawing conclusions about tail latency.
 
+### Register evaluation
+
+The evaluator selects the task saved in the checkpoint. For [register tracking](../data/README.md#register-tracking), the CLI scores 8, 16, 32, 64 and 128 writes separately. The last two lengths are beyond the training range. Use `--commands N` for one of these lengths. Both single-depth scoring and sweeps regenerate identical histories and queries across depths for a given seed, batch size and command count.
+
+Each prompt contributes one answer. `exact_match` is the fraction whose highest logit at the query position selects the correct byte. `nats_per_answer` is the mean cross-entropy over the full vocabulary at those positions. Sweep timing covers the entire prompt and reports `answers_per_second` along with batch latency, block evaluations and CUDA memory. Compare each difficulty separately because longer prompts require more work.
+
+JSON Lines contains one record per command count and depth. The generic fields use the same single-byte answers, so `targets` counts queries, `accuracy` equals `exact_match` and `bytes_per_second` equals `answers_per_second`. Neither throughput field counts prompt bytes. See the [example commands](../configs/README.md#register-tracking).
+
 ## Run record for future experiments
 
 Keep local files under `runs/<run_id>/`. Use a unique identifier such as a UTC timestamp, comparison name and seed. The following is a reporting convention for future work. No automatic logging exists yet.

@@ -31,7 +31,7 @@ def test_learns_fixed_batch(config: Config) -> None:
     settings = replace(config.training, steps=20, accumulation=1, learning_rate=0.01)
     trainer = Trainer(replace(config, training=settings))
     batch = copy_batch(trainer.config, "train", 0, trainer.device)
-    with patch("geoloop.train.copy_batch", return_value=batch):
+    with patch("geoloop.data.copy_batch", return_value=batch):
         losses = [trainer.train_step() for _ in range(settings.steps)]
     assert losses[-1] < losses[0] * 0.75
     with pytest.raises(ValueError, match="budget"):
