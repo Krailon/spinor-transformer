@@ -1,0 +1,24 @@
+name: Research proposal
+description: Propose a falsifiable hypothesis and a controlled experiment.
+body:
+  - type: textarea
+    id: hypothesis
+    attributes:
+      label: Hypothesis and motivation
+      description: Link relevant work and identify the roadmap phase.
+    validations:
+      required: true
+  - type: textarea
+    id: design
+    attributes:
+      label: Comparison and controls
+      description: Which factor changes? Specify the baseline, data, paired seeds and compute budget.
+    validations:
+      required: true
+  - type: textarea
+    id: decision
+    attributes:
+      label: Outcome and decision rule
+      description: Define the primary measure, uncertainty estimate and result that would count against the hypothesis.
+    validations:
+      required: true

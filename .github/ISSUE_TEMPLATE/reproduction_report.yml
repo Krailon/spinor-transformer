@@ -1,0 +1,24 @@
+name: Reproduction report
+description: Share a successful, partial or unsuccessful reproduction.
+body:
+  - type: textarea
+    id: target
+    attributes:
+      label: Target claim
+      description: Link the original claim, commit or report and state its expected result.
+    validations:
+      required: true
+  - type: textarea
+    id: procedure
+    attributes:
+      label: Reproduction procedure
+      description: Include the revision, commands, environment, device, configuration, seeds and data manifest as applicable.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Observations and differences
+      description: Give measurements with units, tolerances, deviations from the original conditions and any failures.
+    validations:
+      required: true

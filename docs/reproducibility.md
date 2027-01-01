@@ -1,0 +1,45 @@
+# Reproducing the work
+
+## What can be reproduced today
+
+The [CPU prototype](../README.md#run-the-prototype) is a memorization and causality check. The [evidence section](../README.md#evidence) distinguishes prior local observations from claims in the working paper. No project training pipeline or benchmark results exist yet.
+
+1. Check out the revision under study. Follow the [CPU setup](development.md#select-an-environment) and verify the environment.
+2. Run `uv run --locked --extra cpu examples/tiny_loop.py` from the repository root. The [script](../examples/tiny_loop.py) resets the seed before each mode so the initial weights and batch match. To repeat one mode in a fresh process, append `--mode post`, `--mode mobius` or `--mode spin`.
+3. Use seed 7, one CPU thread, three loops and 80 optimizer steps. Record the initial and final cross-entropy in nats per symbol and the largest absolute deviation of the final state norms from one.
+4. The loss should decrease and maximum norm error should be below `1e-4`. The suffix perturbation must leave the logits at the first eight positions unchanged within `atol=rtol=1e-5`. The rounded observations in the README provide context. Small floating-point differences are expected.
+
+## Run record for future experiments
+
+Keep local files under `runs/<run_id>/`. Use a unique identifier such as a UTC timestamp, comparison name and seed. The following is a reporting convention for future work. No automatic logging exists yet.
+
+| Record | Minimum information |
+|---|---|
+| Code | Commit, working tree changes, command, lockfile hash and uv version |
+| Environment | OS, CPU, thread count, Python, NumPy, PyTorch build, device, driver and CUDA runtime |
+| Execution | Precision, scaling, TF32 and determinism settings, attention backend, compilation, memory and timing method |
+| Configuration | Resolved settings including defaults, units, model shape, boost parameterization, anchor location, depth and gradient schedule |
+| Data | Manifest and checksums, split rules, example order, offsets, preprocessing revision, target byte count and repeats |
+| Randomness | Seeds and generators for Python, NumPy, PyTorch CPU/CUDA, workers, data and depth sampling |
+| Outcomes | Per-seed metrics with units and step numbers, failures, deviations and artifact checksums |
+
+Capture the following in the checkout used for the run. Review output for identifying information before publishing it. Preserve a patch or commit for local changes because a dirty status alone cannot reconstruct them.
+
+```bash
+git rev-parse HEAD
+git status --short
+sha256sum uv.lock
+uv --version
+uv pip freeze
+.venv/bin/python -m torch.utils.collect_env
+```
+
+Use a resolved TOML config and append-only JSON Lines metrics. Store large checkpoints, logs and profiles outside version control. To verify resumption, persist model, optimizer, scheduler, scaler, RNG states, sampler cursor and configuration at an optimizer boundary. Compare the next examples, depths, losses and parameters with an uninterrupted control.
+
+## Comparisons and interpretation
+
+- Freeze the primary metric, evaluation offsets, useful effect threshold and tuning budget before inspecting test results. Split by document before windowing. Follow the [data conventions](../data/README.md).
+- Pair seeds and sample order across arms. Start with 17, 42 and 73 for the pilot. Report individual values, paired differences, uncertainty, failed runs and any exclusions. Use additional independent seeds for confirmation.
+- Separate equal-data from equal-compute comparisons. Hold scored targets fixed across depth sweeps. Time warm runs with device synchronization, reporting prefill and decoding separately.
+- State numerical tolerances and their rationale before comparing devices. Record any nondeterministic operations. See [PyTorch's reproducibility guidance](https://docs.pytorch.org/docs/stable/notes/randomness.html) for limitations across releases and hardware.
+- Publish a compact [report](../reports/README.md) linked to the exact revision, data manifest and configuration. Label independent reproductions, local observations and external claims separately.
