@@ -4,9 +4,9 @@
 
 This project builds a causal, weight-tied Transformer from scratch in PyTorch. Its main experiment replaces normalized residual addition with a bounded Möbius update. A second experiment adds rotations. Both use ordinary real tensors. The goal is to identify which change, if any, improves held-out prediction, reasoning or inference cost.
 
-**Status • Phase 2 • Standalone sphere updates**
+**Status • Phase 2 • Shared core geometry**
 
-The [model package](src/geoloop/README.md) implements two baselines with fixed or random training depth, synthetic byte training and checkpoint evaluation. The [geometry primitives](src/geoloop/README.md#sphere-updates) are tested independently. Connecting them to the Transformer is the next step. No language-model or reasoning results have been reproduced here.
+The [spherical Transformer](src/geoloop/README.md#sphere-updates) supports normalized addition, saturation-matched clipping and bounded Möbius updates in the shared core. The [matched configurations](configs/README.md#shared-core-geometry) cover all three synthetic benchmarks. No language-model or reasoning results have been reproduced here.
 
 [Setup](#setup) · [Run the prototype](#run-the-prototype) · [Model](#model) · [Mathematics](#mathematics) · [Software stack](#software-stack) · [Experiments](#experiments) · [Evidence](#evidence) · [Reading list](#reading-list)
 

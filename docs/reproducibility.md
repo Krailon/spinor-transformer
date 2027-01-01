@@ -21,6 +21,12 @@ For random training depth, [the sampler](../src/geoloop/loop.py) seeds a local N
 
 For replay, retain the original code revision and lockfile with the [configuration](../configs/README.md). The checkpoint contains the resolved configuration and cursor. Synthetic data is regenerated directly from the seed, split and microbatch index. CUDA tests check device execution and restoration of GPU RNG state. Exact replay across different devices, drivers or backends is not guaranteed.
 
+## Shared core geometry
+
+Use the [Phase 2 comparison table](../configs/README.md#shared-core-geometry) to pair runs within each task. With the same seed, the initial weights, input sequences and training depths match. Only the shared blocks change their residual rule. Both bounded updates use the same effective cap of 0.4. Compare Möbius against clipped addition to isolate the effect of the map at matched saturation. Measure cost for each update separately.
+
+Checkpoints and sweep JSON Lines record `config.model.core_update`. An absent setting resolves to `"normalized"`, preserving plain addition for Pre-RMSNorm and normalized addition for Post-RMSNorm. Changing the rule requires a fresh run. A model state dictionary alone cannot identify the rule because all three spherical variants have identical parameter layouts.
+
 ## Depth evaluation
 
 Run from the repository root with an existing delayed-copy checkpoint. The first command uses the standard depths of 1, 2, 3, 4, 6, 8, 12 and 16 cycles. The second selects three depths and saves one JSON object per depth in a new file.

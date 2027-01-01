@@ -10,6 +10,7 @@ import torch.nn.functional as F
 from torch import Tensor, nn
 
 from geoloop.config import Config
+from geoloop.geometry import clipped_add, mobius_boost
 from geoloop.model import Block, LoopedTransformer
 
 
@@ -68,6 +69,14 @@ def test_mlp_anchor_equations(anchor_config: Config) -> None:
     positions = model.positions
     state = model.embedding(ids)
     scale = math.sqrt(cfg.width)
+
+    def update(s: Tensor, u: Tensor) -> Tensor:
+        if cfg.core_update == "mobius":
+            return mobius_boost(s, u)
+        if cfg.core_update == "clipped":
+            return clipped_add(s, u)
+        return F.normalize(s + u, dim=-1)
+
     if cfg.norm == "post":
         state = F.normalize(state, dim=-1)
     state = model.prelude(state, positions)
@@ -77,9 +86,9 @@ def test_mlp_anchor_equations(anchor_config: Config) -> None:
             assert isinstance(block, Block)
             if cfg.norm == "post":
                 attention = block.attention(scale * state, positions)
-                state = F.normalize(state + 0.5 * attention / scale, dim=-1)
+                state = update(state, 0.5 * attention / scale)
                 field = block.mlp(scale * state)
-                state = F.normalize(state + 0.5 * (field / scale + anchor), dim=-1)
+                state = update(state, 0.5 * (field / scale + anchor))
             else:
                 state = state + block.attention(block.attn_norm(state), positions)
                 state = state + (block.mlp(block.mlp_norm(state)) + scale * anchor)

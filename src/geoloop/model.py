@@ -8,8 +8,14 @@ from torch import Tensor, nn
 
 from .attention import CausalAttention, rotary_table
 from .config import ModelConfig
+from .geometry import clipped_add, mobius_boost, normalized_add
 
 VOCAB_SIZE = 256
+_SPHERE_UPDATES = {
+    "normalized": normalized_add,
+    "clipped": clipped_add,
+    "mobius": mobius_boost,
+}
 
 
 class SwiGLU(nn.Module):
@@ -27,18 +33,19 @@ class SwiGLU(nn.Module):
 class Block(nn.Module):
     """Attention then feed-forward, with a separate residual step for each field."""
 
-    def __init__(self, config: ModelConfig) -> None:
+    def __init__(self, config: ModelConfig, *, shared: bool = False) -> None:
         super().__init__()
         self.attention = CausalAttention(config)
         self.mlp = SwiGLU(config.width, config.hidden)
         self.spherical = config.norm == "post"
+        self.sphere_update = _SPHERE_UPDATES[config.core_update] if shared else normalized_add
         self.scale = math.sqrt(config.width) if self.spherical else 1.0
         self.attn_norm = nn.Identity() if self.spherical else nn.RMSNorm(config.width)
         self.mlp_norm = nn.Identity() if self.spherical else nn.RMSNorm(config.width)
 
     def update(self, state: Tensor, field: Tensor) -> Tensor:
         if self.spherical:
-            return F.normalize(state + 0.5 * field / self.scale, dim=-1)
+            return self.sphere_update(state, 0.5 * field / self.scale)
         return state + field
 
     def forward(
@@ -62,7 +69,7 @@ class LoopedTransformer(nn.Module):
         self.config = config
         self.embedding = nn.Embedding(VOCAB_SIZE, config.width)
         self.prelude = Block(config)
-        self.core = nn.ModuleList(Block(config) for _ in range(config.core_blocks))
+        self.core = nn.ModuleList(Block(config, shared=True) for _ in range(config.core_blocks))
         self.coda = Block(config)
         self.final_norm = nn.RMSNorm(config.width) if config.norm == "pre" else nn.Identity()
         self.readout = nn.Linear(config.width, VOCAB_SIZE, bias=False)

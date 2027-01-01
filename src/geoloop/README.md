@@ -1,4 +1,4 @@
-# Weight-tied baselines
+# Weight-tied Transformers
 
 After [setup](../../README.md#setup), uv installs `geoloop` from this directory. Both baselines predict the next byte at each position. The [standalone example](../../examples/tiny_loop.py) remains independent.
 
@@ -11,7 +11,7 @@ The embedding, prelude, coda and output projection are independent. The core is 
 Each block computes bias-free QKV projections, applies adjacent-pair RoPE at base 10,000 to queries and keys, and uses causal scaled dot-product attention. Positions depend only on the byte offset. A SwiGLU MLP reads the attention-updated state. Both substeps follow the same residual convention.
 
 - **Pre-RMSNorm** evaluates each field on a learned RMS-normalized input and adds it to the unnormalized residual stream. A final RMSNorm precedes readout.
-- **Post-RMSNorm** starts with unit-length embeddings. For a state `s` and width `D`, the field sees `sqrt(D) * s`. The update is `normalize(s + 0.5 * field / sqrt(D))`. Both substeps restore unit length without an affine gain. Readout sees `sqrt(D) * s`.
+- **Post-RMSNorm** starts with unit-length embeddings. For a state `s` and width `D`, the field sees `sqrt(D) * s`. The default update is `normalize(s + 0.5 * field / sqrt(D))`. The shared blocks also support [bounded updates](#sphere-updates). Readout sees `sqrt(D) * s`.
 
 Call `model(ids, cycles=R)` to select any positive number of cycles for this forward pass. Omitting the override uses `model.config.cycles`. The trainer selects the depth with [training_cycles](loop.py) before each microbatch. Neither baseline uses dropout or a KV cache.
 
@@ -22,7 +22,7 @@ With positive `model.anchor_strength` (λ), the model computes a unit direction 
 For attention-updated state `s` and MLP output `f`, the two updates are
 
 - Pre-RMSNorm uses `s + f + λ * sqrt(D) * a`.
-- Post-RMSNorm uses `normalize(s + 0.5 * (f / sqrt(D) + λ * a))`.
+- Post-RMSNorm passes `s` and the displacement `0.5 * (f / sqrt(D) + λ * a)` to the selected update. Saturation, when enabled, applies to the combined displacement.
 
 At the default strength of zero, the model skips anchor computation and addition. Anchoring adds no parameters.
 
@@ -34,13 +34,15 @@ Without anchoring, a truncated microbatch sends no gradients to the embedding or
 
 ## Sphere updates
 
-[`geoloop.geometry`](geometry.py) provides three differentiable functions with the same signature `(state, displacement) -> Tensor`. Each takes matching floating-point tensors on one device, shaped `[..., width]`. The last dimension holds one unit state and its proposed displacement $u$. The caller supplies the scale, including the factor $0.5/\sqrt{D}$ when converting a Post-RMSNorm field. These functions are independent of the Transformer and its checkpoints.
+With `model.norm = "post"`, [each shared block](model.py) applies `model.core_update` twice per cycle. Attention updates the state first. The MLP reads that updated state and receives the anchor on its output side. The prelude and coda always use normalized addition. Pre-RMSNorm retains plain residual addition and accepts only the default setting.
 
-| Function | Update |
-|---|---|
-| `normalized_add` | Apply PyTorch `F.normalize` to $s+u$ as in the current spherical baseline. Exact cancellation returns zero. |
-| `clipped_add` | Normalize $s+2p$. The added vector has length at most 0.8, so it cannot cancel a unit state. |
-| `mobius_boost` | Apply the [bounded Möbius map](../../README.md#a-bounded-möbius-residual-update) directly, without a final normalization. |
+[`geoloop.geometry`](geometry.py) provides three differentiable functions with the same signature `(state, displacement) -> Tensor`. Each takes matching floating-point tensors on one device, shaped `[..., width]`. The last dimension holds one unit state and its proposed displacement $u$. The block converts the field to $u$ with the factor $0.5/\sqrt{D}$ exactly once.
+
+| `core_update` | Function | Update |
+|---|---|---|
+| `"normalized"` (default) | `normalized_add` | Apply PyTorch `F.normalize` to $s+u$. Exact cancellation returns zero. |
+| `"clipped"` | `clipped_add` | Normalize $s+2p$. The added vector has length at most 0.8, so it cannot cancel a unit state. |
+| `"mobius"` | `mobius_boost` | Apply the [bounded Möbius map](../../README.md#a-bounded-möbius-residual-update) directly, without a final normalization. |
 
 The two bounded updates use the [prototype](../../examples/tiny_loop.py) parameterization $q=u/2$, $p=q/\sqrt{1+\|q\|^2/0.4^2}$. They share the same first-order tangential displacement as normalized addition. For a unit state, the boost denominator is at least 0.36. Passing the negated original displacement reverses a boost in exact arithmetic. Recomputing the field after the step can change that displacement.
 

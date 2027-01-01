@@ -109,6 +109,7 @@ def test_sweep_cli(
     for row in records:
         assert row["checkpoint"] == str(checkpoint) and row["step"] == 0
         assert row["config"]["model"]["norm"] == config.model.norm
+        assert row["config"]["model"]["core_update"] == config.model.core_update
         assert row["device"] == "cpu" and row["peak_cuda_bytes"] is None
         assert row["batches"] == 1 and row["warmup"] == 0
         assert row["p50_ms"] == row["p95_ms"]

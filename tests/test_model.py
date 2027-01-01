@@ -12,7 +12,7 @@ from hypothesis import strategies as st
 from torch import Tensor, nn
 
 from geoloop.attention import CausalAttention, rotary_table
-from geoloop.config import Config, ModelConfig, Norm
+from geoloop.config import Config, CoreUpdate, ModelConfig, Norm
 from geoloop.model import Block, LoopedTransformer
 
 
@@ -44,20 +44,45 @@ def test_attention_reference() -> None:
 
 def test_block_gradcheck(config: Config) -> None:
     cfg = replace(config.model, width=4, heads=1, hidden=6)
-    block = Block(cfg).double()
+    block = Block(cfg, shared=True).double()
     state = F.normalize(torch.randn(1, 3, 4, dtype=torch.float64), dim=-1).requires_grad_()
     assert torch.autograd.gradcheck(block, (state, rotary_table(3, 4)), fast_mode=True)
 
 
+def test_cycle_gradcheck(config: Config) -> None:
+    """Check derivatives through a full cycle with respect to state and live anchor."""
+    cfg = replace(config.model, width=4, heads=1, hidden=6)
+    model = LoopedTransformer(cfg).double()
+    state = F.normalize(torch.randn(1, 3, 4, dtype=torch.float64), dim=-1).requires_grad_()
+    anchor = torch.randn_like(state, requires_grad=True)
+
+    def cycle(s: Tensor, field: Tensor) -> Tensor:
+        return model._run_core(s, model.positions[:3], field, cycles=1)
+
+    assert torch.autograd.gradcheck(cycle, (state, anchor), fast_mode=True)
+
+
 @pytest.mark.parametrize("strength", [0.0, 0.1])
+@pytest.mark.parametrize(
+    "norm,core_update",
+    [("pre", "normalized"), ("post", "normalized"), ("post", "clipped"), ("post", "mobius")],
+)
 @settings(max_examples=8, deadline=None)
-@given(split=st.integers(1, 7), cycles=st.integers(1, 8), norm=st.sampled_from(["pre", "post"]))
+@given(split=st.integers(1, 7), cycles=st.integers(1, 8))
 def test_future_bytes_cannot_change_prefix(
-    strength: float, split: int, cycles: int, norm: Norm
+    strength: float, split: int, cycles: int, norm: Norm, core_update: CoreUpdate
 ) -> None:
     torch.manual_seed(42)
     model = LoopedTransformer(
-        ModelConfig(norm=norm, width=8, heads=2, hidden=12, context=8, anchor_strength=strength)
+        ModelConfig(
+            norm=norm,
+            core_update=core_update,
+            width=8,
+            heads=2,
+            hidden=12,
+            context=8,
+            anchor_strength=strength,
+        )
     )
     ids = torch.randint(256, (2, 8))
     changed = ids.clone()
@@ -81,10 +106,12 @@ def test_input_limits(config: Config) -> None:
             model(torch.zeros(shape, dtype=torch.long))
 
 
-def test_block_equations(config: Config) -> None:
-    """Check projection scales and the placement of both residual normalizations."""
+@pytest.mark.parametrize("role", ["prelude", "coda"])
+def test_outer_block_equations(config: Config, role: str) -> None:
+    """The prelude and coda retain both original residual steps for every core update."""
     cfg = config.model
-    block = Block(cfg).double()
+    model = LoopedTransformer(cfg).double()
+    block = model.prelude if role == "prelude" else model.coda
     x = torch.randn(2, 5, cfg.width, dtype=torch.float64)
     positions = rotary_table(5, cfg.width // cfg.heads)
     if cfg.norm == "post":
