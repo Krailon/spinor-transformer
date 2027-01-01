@@ -137,7 +137,7 @@ def main() -> None:
         loss = trainer.train_step()
         if trainer.step % args.save_every == 0 or trainer.step == config.training.steps:
             trainer.save(args.checkpoint)
-            unit = "answer" if config.training.task == "register" else "byte"
+            unit = "byte" if config.training.task == "copy" else "answer"
             print(f"step={trainer.step} loss={loss:.6f} nats/{unit}")
 
 

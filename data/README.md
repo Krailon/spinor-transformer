@@ -22,6 +22,24 @@ Training draws one length uniformly from 8 through 32 writes per microbatch, inc
 
 The [generator](../src/geoloop/data.py) uses local NumPy generators seeded by `[seed, 3, index]` for length and `[seed, 4, split, index, commands]` for content. The index counts microbatches from zero. Split 0 denotes training and split 1 validation. To guarantee disjoint histories even across seeds and queries, hash the encoded writes alone with SHA-256. Accept a history for validation if the first digest byte is below 128 and for training otherwise. Repeats within a split are possible.
 
+## Bracket depth
+
+The prompt contains a balanced string of ASCII parentheses followed by `?` (bytes 40, 41 and 63 respectively). The answer is the maximum number of simultaneously open parentheses. For example, `(()())?` has answer 2. The target is a single integer byte from 2 through 6, held outside the prompt. Only the query position contributes to loss over all 256 logits.
+
+Training samples 8–32 pairs uniformly per microbatch and a maximum depth uniformly per example. Validation uses 8, 16, 32, 64 and 128 pairs. Each prompt occupies `2 * pairs + 1` bytes without padding. The longest needs context ≥ 257.
+
+The [generator](../src/geoloop/data.py) counts valid completions for each remaining length, current balance, requested maximum and whether that maximum has been reached. It samples an integer rank uniformly among those completions and decodes it with `(` ordered before `)`. This allows even long strings with shallow nesting. Hash the parentheses alone with SHA-256. A first digest byte below 128 assigns the string to validation. Otherwise it belongs to training. Resample the rank until the split matches, keeping the depth fixed. Strings can repeat within a split.
+
+Each stream uses a local Python `random.Random` instance with the following string seed. Indices start at zero.
+
+| Stream | Seed template |
+|---|---|
+| Training pair count | `bracket/length/{seed}/{index}` |
+| Training depth and rank draws, or validation ranks | `bracket/{split}/{seed}/{index}/{pairs}` with split `train` or `validation` |
+| Validation depth permutation | `bracket/labels/{seed}/{group}` |
+
+For validation, divide the example number `index * batch_size + row` by five. The quotient selects the group and the remainder selects a position in its shuffled depths. Each complete group covers all five answers once in the same order across lengths.
+
 ## Future corpora
 
 Keep raw and processed files local under this directory. Only this guide and files under `manifests/` are eligible for tracking here. Keep manifests small and review them for sensitive data.

@@ -26,6 +26,19 @@ After [setup](../README.md#setup), use a distinct checkpoint for each task and m
 
 An unrestricted sweep emits 40 rows across five command counts and eight depths. Add `--commands 64` to evaluate just that difficulty, or use `--cycles 3` in place of `--sweep` for untimed scoring. See the [register evaluation protocol](../docs/reproducibility.md#register-evaluation).
 
+## Bracket depth
+
+The [Pre-RMSNorm](phase1_random_anchor_truncated_bracket_pre.toml) and [Post-RMSNorm](phase1_random_anchor_truncated_bracket_post.toml) configurations use the same settings as the register pair with `task = "bracket"`. Each update scores 16 answers. The [generator](../data/README.md#bracket-depth) samples 8–32 pairs per training microbatch.
+
+```bash
+.venv/bin/python -m geoloop.train --config configs/phase1_random_anchor_truncated_bracket_pre.toml \
+  --checkpoint runs/bracket-pre/last.pt
+.venv/bin/python -m geoloop.evaluate --checkpoint runs/bracket-pre/last.pt --sweep \
+  --jsonl runs/bracket-pre/sweep.jsonl
+```
+
+The full sweep emits 40 rows across five pair counts and eight model depths. Add `--pairs 64` to restrict the length. For untimed scoring use `--cycles 3 --batches 5` in place of `--sweep` and omit `--jsonl`. See [bracket evaluation](../docs/reproducibility.md#bracket-evaluation).
+
 ## Settings
 
 Both TOML tables are required. Omitted fields use the defaults in [config.py](../src/geoloop/config.py). Unknown keys are rejected.
@@ -34,7 +47,7 @@ Both TOML tables are required. Omitted fields use the defaults in [config.py](..
 |---|---|
 | `model` | `width` must divide evenly into `heads` with even head dimension. `hidden` sets the SwiGLU inner width. `context` counts bytes. `core_blocks` gives the number of distinct shared blocks and `cycles` the default number of passes. |
 | `model` anchor | `anchor_strength` is a finite, nonnegative multiplier on the [prelude direction](../src/geoloop/README.md#input-anchoring). Omitting it or setting it to zero disables anchoring. |
-| `training` task | `task = "copy"` is the default for older configurations and checkpoints. Set `task = "register"` for [register tracking](../data/README.md#register-tracking) with context ≥ 257. Only delayed copy uses `delay`. |
+| `training` task | `task = "copy"` is the default for older configurations and checkpoints. Only delayed copy uses `delay`. Both `"register"` and `"bracket"` require context ≥ 257. |
 | `training` depth | Omit both bounds for fixed `model.cycles`. Set `min_cycles` and `max_cycles` together to draw one integer uniformly per microbatch, including both endpoints. Both must be positive and the minimum cannot exceed the maximum. |
 | `training` gradients | Omit `gradient_cycles` for full backpropagation. A positive integer limits gradients to that many final core cycles. Shorter or equal depths retain full gradients. Evaluation ignores this setting. |
 | `training` | `seed` controls initialization and sampling. `delay` is the repeated prefix length in bytes. `batch_size` counts sequences per microbatch and `accumulation` counts microbatches per update. `steps` is the total number of optimizer updates. |

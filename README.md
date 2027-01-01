@@ -4,7 +4,7 @@
 
 This project builds a causal, weight-tied Transformer from scratch in PyTorch. Its main experiment replaces normalized residual addition with a bounded Möbius update. A second experiment adds rotations. Both use ordinary real tensors. The goal is to identify which change, if any, improves held-out prediction, reasoning or inference cost.
 
-**Status • Phase 1 • Delayed copy and register tracking**
+**Status • Phase 1 • Delayed copy, register tracking and bracket depth**
 
 The [model package](src/geoloop/README.md) implements two baselines with fixed or random training depth, synthetic byte training and checkpoint evaluation. The standalone CPU example also illustrates the proposed geometric updates. No language-model or reasoning results have been reproduced here.
 
@@ -29,7 +29,12 @@ After CPU setup, run the [correctness suite](tests/README.md) with `.venv/bin/py
 
 Both the Pre-RMSNorm Transformer and the unit-sphere Post-RMSNorm control support fixed or random depth with optional input anchoring. The [paired configurations](configs/README.md) compare three fixed cycles with a uniform draw of 2–7 cycles per training microbatch. Each has full-gradient and two-cycle backpropagation variants. Choose a fixed evaluation depth with `--cycles`.
 
-Choose delayed copy (the default) or [register tracking](data/README.md#register-tracking). Register tracking asks for the latest value of a queried register after a sequence of writes. Only the answer contributes to the loss. The [paired register configurations](configs/README.md#register-tracking) train on 8–32 commands and reserve 64 and 128 for length extrapolation.
+Delayed copy is the default benchmark. Two more tasks score one answer per prompt.
+
+- [Register tracking](configs/README.md#register-tracking) asks for the latest value of a queried register after a sequence of writes.
+- [Bracket depth](configs/README.md#bracket-depth) asks for the maximum nesting depth of balanced parentheses. For example, `(()())` has depth 2.
+
+Both tasks train on 8–32 commands or pairs and reserve lengths 64 and 128 for extrapolation.
 
 Use [depth evaluation](docs/reproducibility.md#depth-evaluation) to score one checkpoint on the same validation examples at 1, 2, 3, 4, 6, 8, 12 and 16 cycles. For an existing checkpoint, run
 
@@ -192,7 +197,7 @@ See the conventions for [source](src/geoloop/README.md), [configs](configs/READM
 | `src/geoloop/geometry.py` (planned) | Tangent projection, bounded boost, rotation, optional ball operations |
 | `src/geoloop/attention.py` | QKV, RoPE, mask tests, later grouped queries |
 | `src/geoloop/loop.py` | Deterministic training depth selection |
-| `src/geoloop/data.py` | Deterministic delayed copy, register tracking and target selection |
+| `src/geoloop/data.py` | Deterministic delayed copy, register tracking, bracket depth and target selection |
 | `src/geoloop/config.py`, `checkpoint.py` | Validated settings and resumable training state |
 | `src/geoloop/train.py`, `evaluate.py` | Training, resume, single-depth validation and depth sweeps |
 | `configs/`, `tests/`, `reports/` | Experiment definitions, CPU tests and frozen result tables |
@@ -230,7 +235,7 @@ This [Huginn-inspired procedure](https://arxiv.org/abs/2502.05171) trains over 2
 ### Measurements and decision rules
 
 - **Prediction.** Report bits per byte as total negative log likelihood in nats divided by scored bytes and $\ln 2$. Score the same target bytes at every context length, varying only available prefix. Separate warmup bytes from scored targets.
-- **Reasoning.** Start with delayed copy and tracking a register through overwrite commands. Generate disjoint examples and hold out longer sequences and more operations. Add associative recall, bracket depth, tree navigation and Sudoku only with reliable scoring. Report exact match and performance by difficulty.
+- **Reasoning.** Start with delayed copy, tracking a register through overwrite commands and finding maximum bracket depth. Generate disjoint examples and hold out longer sequences and more operations. Add associative recall, tree navigation and Sudoku only with reliable scoring. Report exact match and performance by difficulty.
 - **Stability.** Track per-depth loss, angular step, norm drift, anchor alignment, gradient norm, saturation, oscillation and output KL. On small samples estimate Jacobian amplification with Jacobian-vector products. Monitor both centered and uncentered effective rank $r=\exp(-\sum_j p_j\log p_j)$, where $p_j$ are normalized eigenvalues of the feature second moment after optional centering. Rank alone cannot establish useful reasoning.
 - **Budget.** Report unique parameters, total block evaluations, bytes seen, estimated FLOPs, wall time, throughput, p50/p95 latency and peak allocated VRAM. Run separate equal-data and equal-compute comparisons. Warm up kernels, synchronize the GPU around timing and distinguish prefill from decoding.
 - **Statistics.** Pair seeds and sample order. Publish individual runs, mean paired differences and uncertainty. Three seeds are a screen. Before a larger run, freeze the primary endpoint and a minimum useful effect, then confirm with additional seeds. Retain failures and report tuning budgets.

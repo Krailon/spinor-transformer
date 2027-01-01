@@ -4,7 +4,7 @@ After [setup](../../README.md#setup), uv installs `geoloop` from this directory.
 
 ## Model
 
-`geoloop.model.LoopedTransformer(ModelConfig)` takes integer IDs of shape `[batch, length]` in 0 through 255. Length must be between one and the configured context. It returns raw logits `[batch, length, 256]`. [Task selection](data.py) pairs every position with the next byte for delayed copy. For register tracking it selects only the final query logits and one separate answer per sequence.
+`geoloop.model.LoopedTransformer(ModelConfig)` takes integer IDs of shape `[batch, length]` in 0 through 255. Length must be between one and the configured context. It returns raw logits `[batch, length, 256]`. [Task selection](data.py) pairs every position with the next byte for delayed copy. For register tracking and bracket depth it selects only the final query logits and one separate answer per sequence.
 
 The embedding, prelude, coda and output projection are independent. The core is an ordered list of `K` distinct blocks executed `R` times. Each pass recomputes attention. Defaults give four unique blocks and eight block calls. Changing the cycle count leaves the number of parameters unchanged.
 
@@ -38,6 +38,6 @@ Without anchoring, a truncated microbatch sends no gradients to the embedding or
 
 `Trainer.save(path)` replaces the checkpoint atomically at an optimizer boundary. `Trainer.resume(path)` requires matching resolved settings and restores the model, AdamW moments, schedule, completed step count, next microbatch cursor and RNG state. Checkpoints include the Git revision when available. There is no mixed-precision scaler or external dataset in Phase 0. See [reproduction details](../../docs/reproducibility.md).
 
-`geoloop.evaluate.evaluate(model, config, batches, *, cycles=None, commands=None)` scores one depth and difficulty without gradients and restores the model's training mode. It returns loss and top-1 accuracy over scored targets. For register tracking this single-result API defaults to 32 commands. Set `commands` to another supported difficulty as needed.
+`geoloop.evaluate.evaluate(model, config, batches, *, cycles=None, commands=None, pairs=None)` scores one depth and difficulty without gradients and restores the model's training mode. It returns loss and top-1 accuracy over scored targets. This single-result API defaults to 32 writes for register tracking or 32 pairs for bracket depth. Set `commands` or `pairs` respectively to select another supported length.
 
-`geoloop.evaluate.evaluate_sweep(model, config, batches=20, *, depths=DEFAULT_DEPTHS, warmup=2, commands=None)` returns a list of `DepthMetrics` in command-count order, then requested depth order. Register sweeps cover every difficulty unless restricted by `commands`. Each row adds block evaluations, throughput, batch latency and peak CUDA allocation. See the [measurement protocol](../../docs/reproducibility.md#depth-evaluation) for units and CLI examples.
+`geoloop.evaluate.evaluate_sweep(model, config, batches=20, *, depths=DEFAULT_DEPTHS, warmup=2, commands=None, pairs=None)` returns a list of `DepthMetrics` ordered by length and then by requested depth. Sweeps cover every difficulty unless restricted by `commands` or `pairs`. Each row adds block evaluations, throughput, batch latency and peak CUDA allocation. See the [measurement protocol](../../docs/reproducibility.md#depth-evaluation) for units and CLI examples.

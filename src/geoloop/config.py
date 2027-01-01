@@ -7,9 +7,11 @@ from pathlib import Path
 from typing import Any, Literal
 
 Norm = Literal["pre", "post"]
-Task = Literal["copy", "register"]
+Task = Literal["copy", "register", "bracket"]
 REGISTER_LENGTHS = (8, 16, 32, 64, 128)
 REGISTER_TRAIN_RANGE = (8, 32)
+BRACKET_LENGTHS = (8, 16, 32, 64, 128)
+BRACKET_TRAIN_RANGE = (8, 32)
 
 
 def _positive_ints(**values: int) -> None:
@@ -66,8 +68,8 @@ class TrainConfig:
     task: Task = "copy"
 
     def __post_init__(self) -> None:
-        if self.task not in ("copy", "register"):
-            raise ValueError("task must be 'copy' or 'register'")
+        if self.task not in ("copy", "register", "bracket"):
+            raise ValueError("task must be 'copy', 'register' or 'bracket'")
         _positive_ints(
             batch_size=self.batch_size,
             accumulation=self.accumulation,
@@ -108,6 +110,8 @@ class Config:
             raise ValueError("delay must fit within the context")
         if self.training.task == "register" and self.model.context < 2 * max(REGISTER_LENGTHS) + 1:
             raise ValueError("register tracking requires context >= 257 for 128 writes and a query")
+        if self.training.task == "bracket" and self.model.context < 2 * max(BRACKET_LENGTHS) + 1:
+            raise ValueError("bracket depth requires context >= 257 for 128 pairs and a query")
 
     @classmethod
     def from_dict(cls, settings: dict[str, Any]) -> "Config":

@@ -56,6 +56,14 @@ Each prompt contributes one answer. `exact_match` is the fraction whose highest 
 
 JSON Lines contains one record per command count and depth. The generic fields use the same single-byte answers, so `targets` counts queries, `accuracy` equals `exact_match` and `bytes_per_second` equals `answers_per_second`. Neither throughput field counts prompt bytes. See the [example commands](../configs/README.md#register-tracking).
 
+### Bracket evaluation
+
+The [bracket task](../data/README.md#bracket-depth) measures maximum nesting depth. The CLI reports each length separately at 8, 16, 32, 64 and 128 pairs. Use `--pairs N` to select one. The last two lengths test extrapolation. Model depth (`cycles`) varies independently of the target nesting depth (2–6). Every cycle count sees the same validation prompts for a given seed, batch size and length.
+
+Use a multiple of five examples per length for equal representation of each answer. The default sweep scores 20 batches of two examples with the supplied configurations, giving eight examples per depth label. For untimed scoring, the default is one batch. Use `--batches 5` with the supplied batch size for two examples per label.
+
+Each JSON Lines record describes one `pairs` and `cycles` combination. As in [register evaluation](#register-evaluation), `exact_match` and `nats_per_answer` score the final query over all 256 logits. The timer covers the entire prompt and throughput counts answers per second. See the [example commands](../configs/README.md#bracket-depth).
+
 ## Run record for future experiments
 
 Keep local files under `runs/<run_id>/`. Use a unique identifier such as a UTC timestamp, comparison name and seed. The following is a reporting convention for future work. No automatic logging exists yet.
