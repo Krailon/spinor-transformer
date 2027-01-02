@@ -80,6 +80,7 @@ def test_depth_per_microbatch_and_fixed_validation(gradient_config: Config) -> N
     assert trainer.cursor == before
 
 
+@pytest.mark.parametrize("config", ["pre", "post"], indirect=True)
 def test_phase0_checkpoint(config: Config, tmp_path: Path) -> None:
     trainer = Trainer(config)
     trainer.train_step()
@@ -87,6 +88,7 @@ def test_phase0_checkpoint(config: Config, tmp_path: Path) -> None:
     trainer.save(path)
     state = torch.load(path, weights_only=True)
     del state["config"]["model"]["anchor_strength"]
+    del state["config"]["model"]["core_update"]
     del state["config"]["training"]["min_cycles"]
     del state["config"]["training"]["max_cycles"]
     del state["config"]["training"]["gradient_cycles"]
@@ -96,6 +98,10 @@ def test_phase0_checkpoint(config: Config, tmp_path: Path) -> None:
     restored = Trainer(config)
     restored.resume(path)
     assert restored.train_step() == trainer.train_step()
+    if config.model.norm == "post":
+        changed = replace(config, model=replace(config.model, core_update="mobius"))
+        with pytest.raises(ValueError, match="configuration"):
+            Trainer(changed).resume(path)
     random_config = replace(config, training=replace(config.training, min_cycles=2, max_cycles=7))
     with pytest.raises(ValueError, match="configuration"):
         Trainer(random_config).resume(path)

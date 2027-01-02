@@ -1,6 +1,6 @@
 # Research roadmap
 
-**Current stage — Phase 1, step 4.** The [baselines](../src/geoloop/README.md) support fixed and random depth, optional input anchoring and full or truncated backpropagation. [Depth evaluation](reproducibility.md#depth-evaluation) measures validation quality and full-sequence inference cost. The first research deliverable remains a paired curve across seeds.
+**Current stage — Phase 2, step 5.** The [experiment runner](reproducibility.md#phase-2-experiment-runner) compares the three shared core updates at fixed depths and [matched latency budgets](reproducibility.md#matched-cost-comparisons). It reports paired uncertainty and supports a predeclared pilot decision. Pilot measurements and independent confirmation remain pending.
 
 The [research design](../README.md#experiments) defines the comparisons. Each phase should first satisfy the applicable [checks before scaling](../README.md#required-checks-before-scaling). Record negative and inconclusive findings, including when they end a line of investigation.
 

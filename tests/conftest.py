@@ -6,7 +6,7 @@ from dataclasses import replace
 import pytest
 import torch
 
-from geoloop.config import Config, ModelConfig, TrainConfig
+from geoloop.config import Config, CoreUpdate, ModelConfig, Norm, TrainConfig
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -17,11 +17,13 @@ def one_thread() -> Iterator[None]:
     torch.set_num_threads(previous)
 
 
-@pytest.fixture(params=["pre", "post"])
+@pytest.fixture(params=["pre", "post", "clipped", "mobius"])
 def config(request: pytest.FixtureRequest) -> Config:
     torch.manual_seed(17)
+    norm: Norm = "pre" if request.param == "pre" else "post"
+    update: CoreUpdate = request.param if request.param in ("clipped", "mobius") else "normalized"
     return Config(
-        ModelConfig(norm=request.param, width=16, heads=2, hidden=24, context=8),
+        ModelConfig(norm=norm, core_update=update, width=16, heads=2, hidden=24, context=8),
         TrainConfig(batch_size=2, accumulation=2, steps=6, delay=4),
     )
 

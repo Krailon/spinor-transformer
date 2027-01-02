@@ -1,4 +1,27 @@
-# Training depth, input anchoring and gradient windows
+# Transformer configurations
+
+## Shared core geometry
+
+Within each row, only `model.core_update` changes. All three settings use Post-RMSNorm, seed 17, training depths 2–7, anchor strength 0.1 and a two-cycle gradient window. The normalized configurations reproduce the corresponding Phase 1 settings.
+
+The [experiment runner](../docs/reproducibility.md#phase-2-experiment-runner) validates each row and expands the files across seeds 17, 42 and 73. It writes a resolved TOML file per job and leaves these templates untouched.
+
+| Task | Normalized addition | Clipped addition | Bounded Möbius boost |
+|---|---|---|---|
+| Delayed copy | [Normalized](phase2_copy_normalized.toml) | [Clipped](phase2_copy_clipped.toml) | [Möbius](phase2_copy_mobius.toml) |
+| Register tracking | [Normalized](phase2_register_normalized.toml) | [Clipped](phase2_register_clipped.toml) | [Möbius](phase2_register_mobius.toml) |
+| Bracket depth | [Normalized](phase2_bracket_normalized.toml) | [Clipped](phase2_bracket_clipped.toml) | [Möbius](phase2_bracket_mobius.toml) |
+
+Use a separate checkpoint and sweep file for each task, update and seed. For example, after [setup](../README.md#setup), run
+
+```bash
+.venv/bin/python -m geoloop.train --config configs/phase2_copy_mobius.toml \
+  --checkpoint runs/copy-mobius-17/last.pt
+.venv/bin/python -m geoloop.evaluate --checkpoint runs/copy-mobius-17/last.pt \
+  --sweep --jsonl runs/copy-mobius-17/sweep.jsonl
+```
+
+The evaluator restores the update from the checkpoint. See the [comparison protocol](../docs/reproducibility.md#shared-core-geometry). Append `--diagnostics-jsonl PATH` to either command to record [per-cycle measurements](../docs/reproducibility.md#geometry-diagnostics) in a separate file.
 
 ## Delayed copy
 
@@ -47,6 +70,7 @@ Both TOML tables are required. Omitted fields use the defaults in [config.py](..
 |---|---|
 | `model` | `width` must divide evenly into `heads` with even head dimension. `hidden` sets the SwiGLU inner width. `context` counts bytes. `core_blocks` gives the number of distinct shared blocks and `cycles` the default number of passes. |
 | `model` anchor | `anchor_strength` is a finite, nonnegative multiplier on the [prelude direction](../src/geoloop/README.md#input-anchoring). Omitting it or setting it to zero disables anchoring. |
+| `model` geometry | `core_update` selects the [shared spherical update](../src/geoloop/README.md#sphere-updates). The default `"normalized"` preserves both original baselines. The alternatives `"clipped"` and `"mobius"` require `norm = "post"`. |
 | `training` task | `task = "copy"` is the default for older configurations and checkpoints. Only delayed copy uses `delay`. Both `"register"` and `"bracket"` require context ≥ 257. |
 | `training` depth | Omit both bounds for fixed `model.cycles`. Set `min_cycles` and `max_cycles` together to draw one integer uniformly per microbatch, including both endpoints. Both must be positive and the minimum cannot exceed the maximum. |
 | `training` gradients | Omit `gradient_cycles` for full backpropagation. A positive integer limits gradients to that many final core cycles. Shorter or equal depths retain full gradients. Evaluation ignores this setting. |

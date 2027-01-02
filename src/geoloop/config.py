@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 Norm = Literal["pre", "post"]
+CoreUpdate = Literal["normalized", "clipped", "mobius"]
 Task = Literal["copy", "register", "bracket"]
 REGISTER_LENGTHS = (8, 16, 32, 64, 128)
 REGISTER_TRAIN_RANGE = (8, 32)
@@ -30,10 +31,15 @@ class ModelConfig:
     core_blocks: int = 2
     cycles: int = 3
     anchor_strength: float = 0.0
+    core_update: CoreUpdate = "normalized"
 
     def __post_init__(self) -> None:
         if self.norm not in ("pre", "post"):
             raise ValueError("norm must be 'pre' or 'post'")
+        if self.core_update not in ("normalized", "clipped", "mobius"):
+            raise ValueError("core_update must be 'normalized', 'clipped' or 'mobius'")
+        if self.norm == "pre" and self.core_update != "normalized":
+            raise ValueError("clipped and mobius core_update require norm = 'post'")
         _positive_ints(
             width=self.width,
             heads=self.heads,
